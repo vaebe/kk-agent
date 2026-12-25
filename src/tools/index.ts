@@ -1,22 +1,49 @@
-import { ToolRegistry } from './registry'
+import { ToolDefinition, ToolRegistry } from './registry'
 import { allTools } from './all'
 import { mcpClient, githubMcpTransport } from './mcp'
 
+const registry = new ToolRegistry();
+
+const toolSearchTool: ToolDefinition = {
+  name: 'tool_search',
+  description: '获取延迟工具的完整定义。传入工具名（从系统提示的延迟工具列表中选取），返回该工具的完整参数 Schema',
+  parameters: {
+    type: 'object',
+    properties: {
+      query: { type: 'string', description: '工具名，如 "mcp__github__list_issues"。支持逗号分隔多个工具名' },
+    },
+    required: ['query'],
+    additionalProperties: false,
+  },
+  isConcurrencySafe: true,
+  isReadOnly: true,
+  execute: async ({ query }: { query: string }) => {
+    const results = registry.searchTools(query);
+    if (results.length === 0) return `没有找到匹配 "${query}" 的工具`;
+    return results.map(t => ({
+      name: t.name,
+      description: t.description,
+      parameters: t.parameters,
+    }));
+  },
+};
+
+registry.register(toolSearchTool);
 
 export const initToolRegistry = async () => {
-  const registry = new ToolRegistry();
+
   registry.register(...allTools);
   await registry.registerMCPServer('github', mcpClient, githubMcpTransport);
 
-  console.log(`\n已注册 ${registry.getAll().length} 个工具：`);
-  for (const tool of registry.getAll()) {
-    const isMCP = tool.name.startsWith('mcp__');
-    const flags = [
-      isMCP ? 'MCP' : '内置',
-      tool.isConcurrencySafe ? '可并发' : '串行',
-    ].join(', ');
-    console.log(`  - ${tool.name}（${flags}）`);
-  }
+  const allCount = registry.getAll().length;
+  const activeTools = registry.getActiveTools();
+  const estimate = registry.countTokenEstimate();
+
+  console.log(`\n=== 工具统计 ===`);
+  console.log(`  全部工具: ${allCount} 个`);
+  console.log(`  活跃工具: ${activeTools.length} 个（非延迟）`);
+  console.log(`  延迟工具: ${allCount - activeTools.length} 个`);
+  console.log(`  Token 估算: ~${estimate.active} (活跃) + ~${estimate.deferred} (延迟)`);
 
   return registry
 }
