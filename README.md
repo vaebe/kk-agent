@@ -1,1 +1,91 @@
 # mini-agent
+
+一个用 TypeScript 和 AI SDK 实现的命令行 AI 助手。你可以让它读代码、修改文件、运行命令，或生成一个能在浏览器里预览的 React 页面。终端会显示模型调用了什么工具、传了哪些参数，以及工具返回了什么。
+
+> **运行前请注意**：本地工具可以直接覆盖文件和执行 Shell 命令，执行前不会逐次询问。文件访问范围也不限于仓库目录。建议先在隔离环境中试用，避免让工具读取密钥或其他敏感文件。工具结果可能发给模型服务，并保存在本地会话中。
+
+## 快速开始
+
+### 1. 安装依赖
+
+以下命令使用 Node.js 26 和项目指定的 pnpm 12.16.1。已有仓库的用户可以直接在项目根目录执行最后两行。
+
+```bash
+git clone https://github.com/vaebe/mini-agent.git
+cd mini-agent
+pnpm install
+cp -n .env.example .env
+```
+
+### 2. 配置服务
+
+打开根目录的 `.env`，填写模型配置，再补上模板里没有的 GitHub 令牌。以下值均为占位示例。
+
+```dotenv
+OPEN_AI_BASE_URL=https://your-provider.example/v1
+OPEN_AI_API_KEY=your-model-api-key
+GITHUB_PERSONAL_ACCESS_TOKEN=your-github-token
+```
+
+- **模型服务**需要支持 OpenAI 兼容的 Chat Completions、流式输出和工具调用。请确认地址属于你信任的服务商，且与密钥匹配。默认模型是 `deepseek-v4.1-flash-1017`。如果服务商使用其他模型名，请修改 [src/index.ts](src/index.ts) 中的 `oai.chat(...)`。
+- **GitHub 令牌**在启动时就会用到。即使只想读本地文件，程序也会先连接 [GitHub MCP 服务](src/tools/mcp-client.ts) 并获取工具列表。连接或鉴权失败会阻止进入对话。客户端请求只读访问仓库、Issue 和 Pull Request，建议仅授予所需仓库的读取权限。
+- **网页搜索和抓取**使用 Keenable。如需配置该服务的密钥，在 `.env` 中另加一行 `KEENABLE_AI=你的密钥`。
+
+### 3. 试一次工具调用
+
+```bash
+pnpm start
+```
+
+看到 `你：` 后，输入下面这句话，按回车发送。
+
+> 请用 read_file 读取 package.json，告诉我 pnpm start 和 pnpm dev 有什么区别。只读文件，不执行命令。
+
+如果模型调用了工具，终端会显示 `[调用: read_file(...)]` 和 `[结果: ...]`。你可以对照输出检查回答。两个命令都会启动同一个助手，`pnpm dev` 还会监听源码变化并自动重启。
+
+输入 `exit` 或直接按空回车即可结束对话。
+
+## 继续上次对话
+
+| 命令 | 启动时的行为 |
+| --- | --- |
+| `pnpm start` | 从空上下文开始 |
+| `pnpm dev` | 从空上下文开始，监听源码变化 |
+| `pnpm run continue` | 加载已有历史，找不到历史文件时从空上下文开始 |
+
+**三个命令都会追加写入同一个文件** `.sessions/default.jsonl`。例如，先后运行两次 `pnpm start`，第二次对话看不到第一次的消息，但之后运行 `pnpm run continue` 会读到两次的记录。要彻底分开两段对话，请先退出程序，再把这个文件移走备份。
+
+恢复会话时，程序会先清理部分较早的工具输出。历史足够长时，还会在你输入新问题之前调用模型生成摘要，可能产生费用。压缩只影响本次加载的上下文，磁盘上的原始记录仍然保留。
+
+## 生成并预览页面
+
+仓库提供了 [app/index.html](app/index.html) 作为浏览器入口。第一次使用时，可以把下面的要求发给助手。
+
+> 请保留 app/index.html，创建 app/App.tsx 和 app/styles.css，实现一个带加减按钮的 React 计数器。在 App.tsx 中用 createRoot 挂载到 #root，完成后调用 start_preview。
+
+打开终端返回的地址，默认是 [http://localhost:8080](http://localhost:8080)。浏览器需要联网加载 React 和 Babel。预览服务启动后，如果退出对话时进程仍在运行，按 `Ctrl+C` 停止服务。
+
+默认情况下，Git 只跟踪 `app/` 下的 `index.html`。生成的页面源码需要另行保存或调整忽略规则后再提交。
+
+## 从源码看一次对话
+
+以“读取 package.json”为例，可以按下面的顺序跟读代码。
+
+1. [命令行入口](src/index.ts) 初始化工具、加载会话、[组装系统提示词](src/context/prompt-builder.ts)，收到问题后先保存用户输入。
+2. [Agent 循环](src/agent/loop.ts) 把问题和可用工具发给模型，边接收边打印回复。如果模型请求读取文件，[工具注册表](src/tools/registry.ts) 会调用 [read_file](src/tools/file-tools.ts)。
+3. 工具结果加入对话，模型在下一步根据文件内容作答。如果模型没有继续调用工具，本轮就结束。[会话存储](src/session/store.ts) 将新增的回复和工具结果按顺序写入文件。
+
+每轮最多执行 15 步。遇到[可重试的错误](src/agent/retry.ts)时，每步最多重试 3 次。[循环检测](src/agent/loop-detection.ts) 会提醒模型调整重复操作，严重时停止本轮。进程内累计的输入和输出超过 500,000 tokens 时，程序会在当前步骤结束后停止本轮。这个计数会随进程重启而重置，不能用作账单上限。
+
+### 工具速查
+
+| 用途 | 工具 |
+| --- | --- |
+| [文件读写](src/tools/file-tools.ts) | `list_directory`、`read_file`、`write_file`（覆盖写入）、`edit_file` |
+| [本地检索](src/tools/search-tools.ts) | `glob` 按路径匹配文件，`grep` 搜索文件内容 |
+| [网页检索](src/tools/search-tools.ts) | `web_search`、`fetch_url` |
+| [执行命令](src/tools/shell-tools.ts) | `bash`，单次超时 10 秒 |
+| [辅助工具](src/tools/utility-tools.ts) | `start_preview`、`calculator`、`get_weather`（固定示例数据） |
+| [GitHub MCP](src/tools/index.ts) | 模型先用 `tool_search` 获取指定工具的参数定义，下一步即可调用对应的 `mcp__github__*` 工具 |
+
+修改源码后，可运行 `pnpm exec tsc --noEmit` 检查 TypeScript 类型，无需连接模型服务。
