@@ -9,6 +9,8 @@ import {
   PromptBuilder, coreRules, toolGuide, deferredTools, sessionContext,
 } from './context/prompt-builder';
 import type { PromptContext } from './context/prompt-builder';
+import { microcompact, summarize, estimateTokens } from './context/compressor';
+import { textToolResultOutput } from './context/tool-result-output';
 
 // 通过环境变量指定的 OpenAI 兼容接口连接模型服务。
 const oai = createOpenAI({
@@ -40,13 +42,31 @@ if (isContinue && store.exists()) {
   console.log(`\n[Session] 新会话 "${sessionId}"`);
 }
 
-// 系统提示词只在启动时生成一次，历史消息数只统计这次恢复的消息。
-const promptCtx: PromptContext = {
-  toolCount: registry.getActiveTools().length,
-  deferredToolSummary: registry.getDeferredToolSummary(),
-  sessionMessageCount: messages.length,
-  sessionId,
-};
+let summary = '';
+
+// ── 压缩演示 ──
+const beforeTokens = estimateTokens(messages);
+console.log(`\n[压缩前] ${messages.length} 条消息, ~${beforeTokens} tokens`);
+
+// Layer 1: Microcompact
+const mc = microcompact(messages);
+messages = mc.messages;
+const afterMCTokens = estimateTokens(messages);
+console.log(`[Layer 1: Microcompact] 清理了 ${mc.cleared} 个工具结果, ~${afterMCTokens} tokens`);
+
+// Layer 2: LLM Summarization
+const compResult = await summarize(model, messages, summary);
+messages = compResult.messages;
+summary = compResult.summary;
+const afterSumTokens = estimateTokens(messages);
+if (compResult.compressedCount > 0) {
+  console.log(`[Layer 2: Summarization] 压缩了 ${compResult.compressedCount} 条消息, ~${afterSumTokens} tokens`);
+  console.log(`[摘要预览] ${summary.slice(0, 150)}...`);
+} else {
+  console.log(`[Layer 2: Summarization] 未触发（消息量不够）`);
+}
+
+console.log(`[压缩后] ${messages.length} 条消息, ~${afterSumTokens} tokens (节省 ${beforeTokens - afterSumTokens} tokens)\n`);
 
 const builder = new PromptBuilder()
   .pipe('coreRules', coreRules())
@@ -54,6 +74,13 @@ const builder = new PromptBuilder()
   .pipe('deferredTools', deferredTools())
   .pipe('sessionContext', sessionContext());
 
+// 系统提示词只在启动时生成一次，历史消息数只统计这次恢复的消息。
+const promptCtx: PromptContext = {
+  toolCount: registry.getActiveTools().length,
+  deferredToolSummary: registry.getDeferredToolSummary(),
+  sessionMessageCount: messages.length,
+  sessionId,
+};
 const SYSTEM = builder.build(promptCtx);
 builder.debug(promptCtx);  // 显示各模块状态
 
