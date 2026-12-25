@@ -1,12 +1,12 @@
-import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs';
-import { join, resolve, relative } from 'node:path';
+import { readFileSync, writeFileSync, readdirSync, statSync, existsSync, mkdirSync } from 'node:fs';
+import { join, resolve, relative, dirname, extname } from 'node:path';
 import { execSync } from 'node:child_process';
-import { globby } from 'globby';
+import { createServer, type Server } from 'node:http';
 import type { ToolDefinition } from './tool-registry.js';
+import { globby } from 'globby';
 import { Keenable } from "keenable";
 
 const keenableAiApiKey = process.env.KEENABLE_AI
-
 
 export const weatherTool: ToolDefinition = {
   name: 'get_weather',
@@ -94,6 +94,7 @@ export const writeFileTool: ToolDefinition = {
   isReadOnly: false,
   execute: async ({ path, content }: { path: string; content: string }) => {
     const resolved = resolve(path);
+    mkdirSync(dirname(resolved), { recursive: true });
     writeFileSync(resolved, content, 'utf-8');
     return `已写入 ${content.length} 字符到 ${path}`;
   },
@@ -300,7 +301,7 @@ export const bashTool: ToolDefinition = {
 
 export const fetchUrlTool: ToolDefinition = {
   name: 'fetch_url',
-  description: '抓取指定 URL 的网页内容并转换为纯文本（自动剥离 HTML 标签）',
+  description: '抓取指定 URL 的网页内容并转换为纯文本（自动剥离 HTML 标签）。让 Agent 阅读外部资料、文档、博客',
   parameters: {
     type: 'object',
     properties: {
@@ -309,9 +310,9 @@ export const fetchUrlTool: ToolDefinition = {
     required: ['url'],
     additionalProperties: false,
   },
-  isConcurrencySafe: true,    // 只读、可并发——抓多个 URL 时直接并行
+  isConcurrencySafe: true,
   isReadOnly: true,
-  maxResultChars: 1500,        // 网页通常很长，截断兜底
+  maxResultChars: 1500,
   execute: async ({ url }: { url: string }) => {
     try {
       const client = new Keenable({ apiKey: keenableAiApiKey });
@@ -327,6 +328,72 @@ export const fetchUrlTool: ToolDefinition = {
   },
 };
 
+// ── Vibe Coding 配套：起一个静态服务器把 app/ 暴露到 localhost ──
+let previewServer: Server | null = null;
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.tsx': 'application/javascript; charset=utf-8',
+  '.ts': 'application/javascript; charset=utf-8',
+  '.jsx': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.ico': 'image/x-icon',
+};
+
+export const startPreviewTool: ToolDefinition = {
+  name: 'start_preview',
+  description: '启动 app/ 目录的预览服务器，让浏览器能访问生成的网页应用。生成应用文件后必须立即调用此工具',
+  parameters: {
+    type: 'object',
+    properties: {
+      port: { type: 'number', description: '端口号，默认 8080' },
+    },
+    required: [],
+    additionalProperties: false,
+  },
+  isConcurrencySafe: false,
+  isReadOnly: false,
+  execute: async ({ port = 8080 }: { port?: number } = {}) => {
+    const root = resolve('app');
+    if (!existsSync(root)) return '错误：app/ 目录不存在，请先用 write_file 生成应用文件';
+
+    if (previewServer) return `预览服务器已在运行 → http://localhost:${port}`;
+
+    previewServer = createServer((req, res) => {
+      const urlPath = (req.url?.split('?')[0] || '/').replace(/\/$/, '/index.html');
+      const filePath = join(root, urlPath === '/' ? '/index.html' : urlPath);
+      try {
+        if (!filePath.startsWith(root)) { res.writeHead(403); res.end('Forbidden'); return; }
+        const content = readFileSync(filePath);
+        res.writeHead(200, {
+          'Content-Type': MIME[extname(filePath).toLowerCase()] || 'application/octet-stream',
+          'Cache-Control': 'no-cache',
+          'Access-Control-Allow-Origin': '*',
+        });
+        res.end(content);
+      } catch {
+        res.writeHead(404);
+        res.end('Not Found');
+      }
+    });
+
+    return new Promise<string>((resolve, reject) => {
+      previewServer!.once('error', (err: any) => {
+        if (err.code === 'EADDRINUSE') resolve(`端口 ${port} 已被占用，预览可能已经在跑了`);
+        else reject(err);
+      });
+      previewServer!.listen(port, () => {
+        resolve(`✓ 预览服务器已启动 → http://localhost:${port}（点击 Sandbox 的 Preview 标签查看）`);
+      });
+    });
+  },
+};
+
 export const allTools: ToolDefinition[] = [
   weatherTool,
   calculatorTool,
@@ -337,5 +404,6 @@ export const allTools: ToolDefinition[] = [
   globTool,
   grepTool,
   bashTool,
-  fetchUrlTool
+  fetchUrlTool,
+  startPreviewTool,
 ];
