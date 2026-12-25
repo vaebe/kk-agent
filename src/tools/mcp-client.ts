@@ -1,5 +1,5 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { version, name } from '../../../package.json'
+import { version, name } from '../../package.json'
 
 const mcpClient = new Client({
   name,

@@ -3,8 +3,8 @@ import type { ModelMessage } from 'ai'
 import { createOpenAI } from '@ai-sdk/openai';
 import { createInterface } from 'node:readline'
 import { initToolRegistry } from './tools'
-import { agentLoop } from './agent-loop'
-import type { BudgetState } from './agent-loop'
+import { agentLoop, type BudgetState } from './agent/loop'
+import { buildSystemPrompt } from './context/prompt-builder'
 
 // 通过环境变量指定的 OpenAI 兼容接口连接模型服务。
 const oai = createOpenAI({
@@ -17,10 +17,7 @@ const model = oai.chat('deepseek-v4.1-flash-1017')
 // 注册模型可调用的工具，键名就是工具名称。
 const registry = await initToolRegistry()
 
-const SYSTEM = `你是 mini Agent，一个有工具调用能力的 AI 助手。
-你有内置工具和 MCP 工具可用。
-如果你需要的工具不在当前列表中，使用 tool_search 工具搜索可用工具。
-回答要简洁直接。${registry.getDeferredToolSummary()}`;
+const SYSTEM = buildSystemPrompt(registry.getDeferredToolSummary());
 
 // 预算由调用方持有，跨轮持续累计——agentLoop 只负责消费它
 const budget: BudgetState = { used: 0, limit: 500000 };

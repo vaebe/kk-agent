@@ -1,6 +1,24 @@
-import { ToolDefinition, ToolRegistry } from './registry'
-import { allTools } from './all'
-import { mcpClient, githubMcpTransport } from './mcp'
+import { type ToolDefinition, ToolRegistry } from './registry'
+import { readFileTool, writeFileTool, listDirectoryTool, editFileTool } from './file-tools'
+import { globTool, grepTool, webSearchTool, fetchUrlTool } from './search-tools'
+import { bashTool } from './shell-tools'
+import { weatherTool, calculatorTool, startPreviewTool } from './utility-tools'
+import { mcpClient, githubMcpTransport } from './mcp-client'
+
+export const allTools: ToolDefinition[] = [
+  weatherTool,
+  calculatorTool,
+  readFileTool,
+  writeFileTool,
+  listDirectoryTool,
+  editFileTool,
+  globTool,
+  grepTool,
+  bashTool,
+  webSearchTool,
+  fetchUrlTool,
+  startPreviewTool,
+];
 
 const registry = new ToolRegistry();
 
