@@ -1,5 +1,5 @@
 import { streamText, type ModelMessage, type LanguageModelResponseMetadata } from 'ai';
-import { ToolRegistry } from './tools/tool-registry'
+import { ToolRegistry } from './tools/registry'
 import { detect, recordCall, recordResult, resetHistory } from './loop-detection';
 import { isRetryable, calculateDelay, sleep } from './retry';
 

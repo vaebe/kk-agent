@@ -1,4 +1,4 @@
-import type { ToolDefinition } from './tool-registry.js';
+import type { ToolDefinition } from './registry.js';
 import { Keenable } from "keenable";
 
 const keenableAiclient = new Keenable({ apiKey: process.env.KEENABLE_AI });

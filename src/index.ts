@@ -2,8 +2,7 @@ import 'dotenv/config';
 import type { ModelMessage } from 'ai'
 import { createOpenAI } from '@ai-sdk/openai';
 import { createInterface } from 'node:readline'
-import { ToolRegistry } from './tools/tool-registry'
-import { allTools } from './tools/index'
+import { initToolRegistry } from './tools'
 import { agentLoop } from './agent-loop'
 import type { BudgetState } from './agent-loop'
 
@@ -47,20 +46,10 @@ const oai = createOpenAI({
 const model = oai.chat('deepseek-v4.1-flash-1017')
 
 // 注册模型可调用的工具，键名就是工具名称。
-const registry = new ToolRegistry();
-registry.register(...allTools);
-
-console.log(`已注册 ${registry.getAll().length} 个工具：`);
-for (const tool of registry.getAll()) {
-  const flags = [
-    tool.isConcurrencySafe ? '可并发' : '串行',
-    tool.isReadOnly ? '只读' : '读写',
-  ].join(', ');
-  console.log(`  - ${tool.name}（${flags}）`);
-}
+const registry = await initToolRegistry()
 
 // 预算由调用方持有，跨轮持续累计——agentLoop 只负责消费它
-const budget: BudgetState = { used: 0, limit: 50000 };
+const budget: BudgetState = { used: 0, limit: 500000 };
 
 // 从终端读取用户输入，并在终端显示提示。
 const rl = createInterface({ input: process.stdin, output: process.stdout })
