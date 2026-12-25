@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, resolve, relative } from 'node:path';
 import { execSync } from 'node:child_process';
-import fg from 'fast-glob';
+import { globby } from 'globby';
 import type { ToolDefinition } from './tool-registry.js';
 
 // ── 上一篇已有的工具 ─────────────────────────────
@@ -163,7 +163,7 @@ export const editFileTool: ToolDefinition = {
 
 export const globTool: ToolDefinition = {
   name: 'glob',
-  description: '按模式搜索文件。支持 * 和 ** 通配符，如 "src/**/*.ts" 匹配 src 下所有 TypeScript 文件',
+  description: '按模式搜索文件，遵循 .gitignore 规则。支持 * 和 ** 通配符，如 "src/**/*.ts" 匹配 src 下所有 TypeScript 文件',
   parameters: {
     type: 'object',
     properties: {
@@ -176,9 +176,11 @@ export const globTool: ToolDefinition = {
   isConcurrencySafe: true,
   isReadOnly: true,
   execute: async ({ pattern, path = '.' }: { pattern: string; path?: string }) => {
-    const results = await fg(pattern, {
+    const results = await globby(pattern, {
       cwd: resolve(path),
-      ignore: ['node_modules/**', '.git/**'],
+      gitignore: true,
+      ignore: ['**/.git/**'],
+      expandDirectories: false,
       dot: false,
       onlyFiles: true,
       followSymbolicLinks: false,
