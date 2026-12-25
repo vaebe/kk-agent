@@ -178,6 +178,9 @@ importers:
       globby:
         specifier: ^17.0.0
         version: 17.0.0
+      keenable:
+        specifier: ^0.8.0
+        version: 0.8.0
     devDependencies:
       '@types/node':
         specifier: ^26.6.6
@@ -589,6 +592,10 @@ packages:
   json-schema@0.4.0:
     resolution: {integrity: sha512-es94M3nTIfsEPisRafak+HDLfHXnKBhV3vU5eqPcS3flIWqcxJWgXHXiey3YrpaNsanY5ei1VoYEbOzijuq9BA==}
 
+  keenable@0.8.0:
+    resolution: {integrity: sha512-19l60Ow35vapFWSpGIjJUCunexDm+q2Rk6E3XiOwXFswUFgqe6mQp4jm+OYTzUuQxyPWcukC9uxmrgtO0swDZw==}
+    engines: {node: '>=18'}
+
   merge2@1.4.1:
     resolution: {integrity: sha512-8q7VEgMJW4J8tcfVPy8g09NcQwZdbwFEqhe/WZkoIzjn/3TGDwtOCYtXGxA3O8tPzpczCCDgv+P2P5y00ZJOOg==}
     engines: {node: '>= 8'}
@@ -918,6 +925,8 @@ snapshots:
   is-path-inside@4.0.0: {}
 
   json-schema@0.4.0: {}
+
+  keenable@0.8.0: {}
 
   merge2@1.4.1: {}
 

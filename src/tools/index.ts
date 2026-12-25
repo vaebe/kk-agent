@@ -3,8 +3,10 @@ import { join, resolve, relative } from 'node:path';
 import { execSync } from 'node:child_process';
 import { globby } from 'globby';
 import type { ToolDefinition } from './tool-registry.js';
+import { Keenable } from "keenable";
 
-// ── 上一篇已有的工具 ─────────────────────────────
+const keenableAiApiKey = process.env.KEENABLE_AI
+
 
 export const weatherTool: ToolDefinition = {
   name: 'get_weather',
@@ -296,6 +298,35 @@ export const bashTool: ToolDefinition = {
   },
 };
 
+export const fetchUrlTool: ToolDefinition = {
+  name: 'fetch_url',
+  description: '抓取指定 URL 的网页内容并转换为纯文本（自动剥离 HTML 标签）',
+  parameters: {
+    type: 'object',
+    properties: {
+      url: { type: 'string', description: '完整 URL，必须以 http:// 或 https:// 开头' },
+    },
+    required: ['url'],
+    additionalProperties: false,
+  },
+  isConcurrencySafe: true,    // 只读、可并发——抓多个 URL 时直接并行
+  isReadOnly: true,
+  maxResultChars: 1500,        // 网页通常很长，截断兜底
+  execute: async ({ url }: { url: string }) => {
+    try {
+      const client = new Keenable({ apiKey: keenableAiApiKey });
+      const response = await client.fetch([url]);
+      const page = response.results[0];
+      if (page.error) {
+        return `请求失败：HTTP ${page.error.code},${page.error.message}`;
+      }
+      return `${page.title},${page.content},${page.author}` || '页面无文本内容';
+    } catch (err: any) {
+      return `抓取失败：${err.message}`;
+    }
+  },
+};
+
 export const allTools: ToolDefinition[] = [
   weatherTool,
   calculatorTool,
@@ -306,4 +337,5 @@ export const allTools: ToolDefinition[] = [
   globTool,
   grepTool,
   bashTool,
+  fetchUrlTool
 ];

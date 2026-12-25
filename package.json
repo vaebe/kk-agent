@@ -22,7 +22,8 @@
     "@ai-sdk/openai": "^4.0.108",
     "ai": "^7.0.162",
     "dotenv": "^18.0.9",
-    "globby": "^17.0.0"
+    "globby": "^17.0.0",
+    "keenable": "^0.8.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
