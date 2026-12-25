@@ -4,3 +4,6 @@ node_modules
 
 /app/*
 !/app/index.html
+
+# 本地会话可能包含用户输入和工具返回的文件内容。
+.sessions/*
