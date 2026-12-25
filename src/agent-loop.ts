@@ -1,4 +1,5 @@
 import { streamText, type ModelMessage, type LanguageModelResponseMetadata } from 'ai';
+import { ToolRegistry } from './tools/tool-registry'
 import { detect, recordCall, recordResult, resetHistory } from './loop-detection';
 import { isRetryable, calculateDelay, sleep } from './retry';
 
@@ -15,7 +16,7 @@ export interface BudgetState {
 
 export async function agentLoop(
   model: any,
-  tools: any,
+  registry: ToolRegistry,
   messages: ModelMessage[],
   system: string,
   budget: BudgetState,
@@ -41,7 +42,7 @@ export async function agentLoop(
         const result = streamText({
           model,
           system,
-          tools,
+          tools: registry.toAISDKFormat(),
           messages,
           providerOptions: {
             openai: {

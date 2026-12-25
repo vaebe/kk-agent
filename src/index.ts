@@ -2,14 +2,17 @@ import 'dotenv/config';
 import type { ModelMessage } from 'ai'
 import { createOpenAI } from '@ai-sdk/openai';
 import { createInterface } from 'node:readline'
-import { weatherTool, calculatorTool } from './tools/utility-tools';
+import { ToolRegistry } from './tools/tool-registry'
+import { allTools } from './tools/index'
 import { agentLoop } from './agent-loop'
 import type { BudgetState } from './agent-loop'
 
 
 // 每轮模型请求共用的行为说明。
-const SYSTEM = `你是 Super Agent，一个有工具调用能力的 AI 助手。
-需要查询信息时，主动使用工具，不要编造数据。
+const SYSTEM = `你是 Mini Agent，一个有工具调用能力的 AI 助手。
+你有以下工具可用：get_weather, calculator, read_file, write_file, list_directory。
+需要查询信息或操作文件时，主动使用工具，不要编造数据。
+可以同时调用多个互不冲突的工具来提高效率。
 回答要简洁直接。`;
 
 // 通过环境变量指定的 OpenAI 兼容接口连接模型服务。
@@ -21,7 +24,17 @@ const oai = createOpenAI({
 const model = oai.chat('deepseek-v4.1-flash-1017')
 
 // 注册模型可调用的工具，键名就是工具名称。
-const tools = { get_weather: weatherTool, calculator: calculatorTool };
+const registry = new ToolRegistry();
+registry.register(...allTools);
+
+console.log(`已注册 ${registry.getAll().length} 个工具：`);
+for (const tool of registry.getAll()) {
+  const flags = [
+    tool.isConcurrencySafe ? '可并发' : '串行',
+    tool.isReadOnly ? '只读' : '读写',
+  ].join(', ');
+  console.log(`  - ${tool.name}（${flags}）`);
+}
 
 // 预算由调用方持有，跨轮持续累计——agentLoop 只负责消费它
 const budget: BudgetState = { used: 0, limit: 50000 };
@@ -48,7 +61,7 @@ async function ask() {
     messages.push({ role: 'user', content: trimmed });
 
     // 执行本轮模型与工具交互，并由循环更新对话历史。
-    await agentLoop(model, tools, messages, SYSTEM, budget);
+    await agentLoop(model, registry, messages, SYSTEM, budget);
 
     // 本轮回复结束后，再等待下一次输入。
     ask()
