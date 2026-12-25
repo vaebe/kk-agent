@@ -4,9 +4,8 @@ import { execSync } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import type { ToolDefinition } from './tool-registry.js';
 import { globby } from 'globby';
-import { Keenable } from "keenable";
+import { webSearchTool, fetchUrlTool } from './search'
 
-const keenableAiApiKey = process.env.KEENABLE_AI
 
 export const weatherTool: ToolDefinition = {
   name: 'get_weather',
@@ -299,34 +298,7 @@ export const bashTool: ToolDefinition = {
   },
 };
 
-export const fetchUrlTool: ToolDefinition = {
-  name: 'fetch_url',
-  description: '抓取指定 URL 的网页内容并转换为纯文本（自动剥离 HTML 标签）。让 Agent 阅读外部资料、文档、博客',
-  parameters: {
-    type: 'object',
-    properties: {
-      url: { type: 'string', description: '完整 URL，必须以 http:// 或 https:// 开头' },
-    },
-    required: ['url'],
-    additionalProperties: false,
-  },
-  isConcurrencySafe: true,
-  isReadOnly: true,
-  maxResultChars: 1500,
-  execute: async ({ url }: { url: string }) => {
-    try {
-      const client = new Keenable({ apiKey: keenableAiApiKey });
-      const response = await client.fetch([url]);
-      const page = response.results[0];
-      if (page.error) {
-        return `请求失败：HTTP ${page.error.code},${page.error.message}`;
-      }
-      return `${page.title},${page.content},${page.author}` || '页面无文本内容';
-    } catch (err: any) {
-      return `抓取失败：${err.message}`;
-    }
-  },
-};
+
 
 // ── Vibe Coding 配套：起一个静态服务器把 app/ 暴露到 localhost ──
 let previewServer: Server | null = null;
@@ -404,6 +376,7 @@ export const allTools: ToolDefinition[] = [
   globTool,
   grepTool,
   bashTool,
+  webSearchTool,
   fetchUrlTool,
   startPreviewTool,
 ];
