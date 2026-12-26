@@ -1,6 +1,7 @@
 export interface PromptContext {
   toolCount: number;
   deferredToolSummary: string;
+  memorySection?: string;
   sessionMessageCount: number;
   sessionId: string;
 }

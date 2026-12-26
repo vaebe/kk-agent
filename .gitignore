@@ -10,3 +10,6 @@ node_modules
 
 # 本地模型用量记录
 .usage/
+
+# 当前项目的跨会话记忆
+.memory/

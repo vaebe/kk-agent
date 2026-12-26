@@ -65,13 +65,30 @@ pnpm start
 
 清理、摘要只影响内存。每步成功后，模型回复和工具执行阶段返回的结果都会追加到会话文件。重启后可能重新生成摘要。
 
+### 跨会话记忆
+
+在同一个项目目录里重新运行 `pnpm start`，即使不加 `--continue`，Agent 也能读取之前保存的长期记忆。可以按下面的顺序试一次。
+
+1. 输入「请用 memory 工具记住我的讲解偏好，先给一个 TypeScript 示例，再解释原理」。
+2. 看到工具保存成功后，输入 `/memory` 查看名称、摘要和文件名，或用 `/memory search TypeScript` 搜索。
+3. 输入 `exit` 退出，重新运行 `pnpm start`，问「请读取我之前保存的讲解偏好」。
+4. 需要删除时，可以说「请用 memory 工具删除刚才保存的讲解偏好」，再用 `/memory` 检查。
+
+[记忆存储](src/memory/store.ts) 把每条记忆保存为项目下的独立 Markdown 文件，按 `user`（用户偏好）、`feedback`（纠正反馈）、`project`（项目背景）和 `reference`（外部参考）分类。同类型同名保存会更新原条目。启动和增删时会从这些文件重建 `.memory/MEMORY.md`，请勿直接编辑索引。
+
+每轮用户提问前，Agent 会把索引加入系统提示，最多保留 200 行，发送时限制在 4000 字符内。模型可用 [memory 工具](src/tools/memory-tools.ts) 的 `list`、`search`、`read` 查找详情，也能用 `save` 和 `delete` 修改记忆。新索引从下一轮提问起生效。搜索会匹配名称、描述和正文，多关键词用空格分隔，任一命中即可。
+
+记忆以明文保存在 `.memory/`，已加入 Git 忽略列表。索引和模型读取的内容会发送给模型服务，请勿存放密钥。删除记忆不会删除已有会话中的对话和工具记录。
+
 ### 查看上下文和缓存费用
 
 启动时会显示 16 × 16 的上下文占用图。对话中可随时输入以下本地命令，命令不会写入会话，也不会请求模型。
 
 | 命令 | 用途 |
 |---|---|
-| `/context` | 按字符估算系统提示、工具定义和历史消息的占用，显示离 75% 自动压缩线还有多少空间 |
+| `/memory` | 列出当前项目的记忆 |
+| `/memory search 关键词` | 搜索记忆 |
+| `/context` | 按字符估算系统提示、记忆索引、工具定义和历史消息的占用，显示离 75% 自动压缩线还有多少空间 |
 | `/usage` | 查看本次启动以来的普通输入、缓存读写、输出、命中率、估算费用和节省金额 |
 | `/cache off` | 从下一次调用开始按全价模拟费用，仍记录接口报告的命中数 |
 | `/cache on` | 恢复按缓存读写单价估算费用 |
@@ -110,6 +127,7 @@ pnpm start
 | [本地检索](src/tools/search-tools.ts) | `glob` 按路径匹配文件，`grep` 搜索文件内容 |
 | [网页检索](src/tools/search-tools.ts) | `web_search`、`fetch_url` |
 | [执行命令](src/tools/shell-tools.ts) | `bash`，单次超时 10 秒 |
+| [跨会话记忆](src/tools/memory-tools.ts) | `memory`，保存、列出、搜索、读取或删除记忆 |
 | [辅助工具](src/tools/utility-tools.ts) | `start_preview`、`calculator`、`get_weather`（固定示例数据） |
 | [GitHub MCP](src/tools/index.ts) | 模型先用 `tool_search` 获取指定工具的参数定义，下一步即可调用对应的 `mcp__github__*` 工具 |
 

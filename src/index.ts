@@ -2,6 +2,8 @@ import 'dotenv/config';
 import type { ModelMessage } from 'ai'
 import { createOpenAI } from '@ai-sdk/openai';
 import { createInterface } from 'node:readline'
+import { MemoryStore } from './memory/store';
+import { createDispatcher } from './commands';
 import { initToolRegistry } from './tools'
 import { agentLoop, type BudgetState } from './agent/loop'
 import { SessionStore } from './session/store'
@@ -11,7 +13,7 @@ import {
 import type { PromptContext } from './context/prompt-builder';
 import { Conversation } from './context/conversation';
 import { UsageTracker } from './usage/tracker';
-import { buildContextSnapshot, renderContextView, renderUsageView } from './context/view';
+import { buildContextSnapshot, renderContextView } from './context/view';
 import { TokenTracker } from './context/defense';
 
 // 通过环境变量指定的 OpenAI 兼容接口连接模型服务。
@@ -23,7 +25,11 @@ const oai = createOpenAI({
 const model = oai.chat(process.env.OPEN_AI_MODEL?.trim() || 'deepseek-v4.1-flash-1017')
 
 // 注册模型可调用的工具，键名就是工具名称。
-const registry = await initToolRegistry()
+// 终端命令和模型工具共用同一个 MemoryStore。
+// 即使没有传 --continue，也会加载当前项目的记忆。--continue 只决定是否恢复聊天记录。
+const memoryStore = new MemoryStore();
+memoryStore.init();
+const registry = await initToolRegistry(memoryStore);
 
 // 预算由调用方持有，跨轮持续累计——agentLoop 只负责消费它
 const budget: BudgetState = { used: 0, limit: 500000 };
@@ -46,23 +52,28 @@ const builder = new PromptBuilder()
   .pipe('coreRules', coreRules())
   .pipe('toolGuide', toolGuide())
   .pipe('deferredTools', deferredTools())
+  // 把记忆索引放在固定规则和工具说明之后。记忆变化时，前面的提示词仍能保持一致。
+  .pipe('memoryContext', ctx => ctx.memorySection ?? null)
   .pipe('sessionContext', sessionContext());
 
-// 系统提示词只在启动时生成一次，历史消息数只统计这次恢复的消息。
-const promptCtx: PromptContext = {
-  toolCount: registry.getActiveTools().length,
-  deferredToolSummary: registry.getDeferredToolSummary(),
-  sessionMessageCount: entries.length,
-  sessionId,
-};
-const SYSTEM = builder.build(promptCtx);
-builder.debug(promptCtx);  // 显示各模块状态
+// 每次用户提问前重新读取索引。同一轮的多个工具步骤共用这份提示词。
+function makePromptCtx(): PromptContext {
+  return {
+    toolCount: registry.getActiveTools().length,
+    deferredToolSummary: registry.getDeferredToolSummary(),
+    memorySection: memoryStore.buildPromptSection(),
+    sessionMessageCount: entries.length,
+    sessionId,
+  };
+}
 
 function showContext() {
+  const ctx = makePromptCtx();
   const snapshot = buildContextSnapshot({
     model: model.modelId,
     windowTokens: tokenTracker.windowSize,
-    system: SYSTEM,
+    system: builder.build(ctx),
+    memory: ctx.memorySection,
     tools: registry.describeActiveTools(),
     messages: conversation.history,
   });
@@ -70,16 +81,7 @@ function showContext() {
 }
 
 // 本地命令不写进对话历史，也不会触发模型请求。
-function handleCommand(input: string) {
-  const cmd = input.replace(/^\//, '').toLowerCase();
-  if (cmd === 'context') showContext();
-  else if (cmd === 'usage') console.log(renderUsageView(tracker));
-  else if (cmd === 'cache off' || cmd === 'cache on') {
-    tracker.cacheEnabled = cmd === 'cache on';
-    console.log(tracker.cacheEnabled ? '后续按接口报告的缓存用量估算费用' : '后续按未命中全价模拟，不改变服务端缓存');
-  } else return false;
-  return true;
-}
+const handleCommand = createDispatcher({ tracker, memoryStore, showContext });
 
 async function ask() {
   rl.question('\n你：', async (input) => {
@@ -92,6 +94,8 @@ async function ask() {
       return;
     }
 
+    // 输入 /memory 会在本地打印列表并返回 true，随后重新等待输入。
+    // 输入“请记住我喜欢 TS 示例”会返回 false，继续往下交给模型判断是否调用 memory 工具。
     if (handleCommand(trimmed)) {
       ask();
       return;
@@ -100,7 +104,10 @@ async function ask() {
     // 先保存用户输入，即使模型调用中断，也能从文件中恢复这条消息。
     const userMsg: ModelMessage = { role: 'user', content: trimmed };
     conversation.append([userMsg]);
-    await agentLoop(model, registry, conversation, SYSTEM, budget, tracker);
+    // 例如上一轮保存了“讲解偏好”，这里重新组装提示词，模型就能看到这条记忆的文件名和摘要。
+    // 本轮若又保存了记忆，模型先从工具返回值知道保存结果，下一轮才会看到更新后的索引。
+    const system = builder.build(makePromptCtx());
+    await agentLoop(model, registry, conversation, system, budget, tracker);
 
     // 本轮回复结束后，再等待下一次输入。
     ask()
@@ -108,6 +115,8 @@ async function ask() {
 }
 
 console.log('Mini Agent v0.1 (type "exit" to quit)\n');
+builder.debug(makePromptCtx());
+console.log('/memory 查看记忆  /memory search 关键词 搜索记忆');
 console.log('/context 上下文占用  /usage 用量与费用  /cache off|on 模拟关闭或开启缓存优惠');
 showContext();
 ask();

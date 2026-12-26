@@ -1,3 +1,5 @@
+import type { MemoryStore } from '../memory/store'
+import { createMemoryTool } from './memory-tools'
 import { type ToolDefinition, ToolRegistry } from './registry'
 import { readFileTool, writeFileTool, listDirectoryTool, editFileTool } from './file-tools'
 import { globTool, grepTool, webSearchTool, fetchUrlTool } from './search-tools'
@@ -48,9 +50,9 @@ const toolSearchTool: ToolDefinition = {
 
 registry.register(toolSearchTool);
 
-export const initToolRegistry = async () => {
+export const initToolRegistry = async (memoryStore: MemoryStore) => {
 
-  registry.register(...allTools);
+  registry.register(...allTools, createMemoryTool(memoryStore));
   await registry.registerMCPServer('github', mcpClient, githubMcpTransport);
 
   const allCount = registry.getAll().length;

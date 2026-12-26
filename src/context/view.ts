@@ -6,6 +6,7 @@ interface SnapshotInput {
   model: string;
   windowTokens: number;
   system: string;
+  memory?: string;
   tools: string;
   messages: readonly ModelMessage[];
 }
@@ -17,6 +18,12 @@ export function buildContextSnapshot(input: SnapshotInput) {
     { name: '工具定义', icon: '◇', color: 33, tokens: estimateMessageTokens([{ role: 'system', content: tools }]) },
     { name: '历史消息', icon: '●', color: 36, tokens: estimateMessageTokens(messages) },
   ];
+  // 索引已经包含在 system 里，单独展示时从系统提示里扣除，保证合计不变。
+  if (input.memory) {
+    const tokens = estimateMessageTokens([{ role: 'system', content: input.memory }]);
+    slices[0].tokens -= tokens;
+    slices.push({ name: '记忆索引', icon: '◈', color: 34, tokens });
+  }
   const usedTokens = slices.reduce((sum, slice) => sum + slice.tokens, 0);
   // 75% 之后是压缩缓冲区。已经被占用的部分不能再算成空闲。
   const threshold = Math.ceil(windowTokens * ACTION_RATIO);
