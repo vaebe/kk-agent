@@ -2,6 +2,9 @@ import 'dotenv/config';
 import type { ModelMessage } from 'ai'
 import { createOpenAI } from '@ai-sdk/openai';
 import { createInterface } from 'node:readline'
+import { embeddingConfig } from './rag/embedder';
+import { createKnowledgeBase } from './rag/knowledge-base';
+import { ragContext } from './context/prompt-pipes';
 import { MemoryStore } from './memory/store';
 import { createDispatcher } from './commands';
 import { initToolRegistry } from './tools'
@@ -29,7 +32,11 @@ const model = oai.chat(process.env.OPEN_AI_MODEL?.trim() || 'deepseek-v4.1-flash
 // 即使没有传 --continue，也会加载当前项目的记忆。--continue 只决定是否恢复聊天记录。
 const memoryStore = new MemoryStore();
 memoryStore.init();
-const registry = await initToolRegistry(memoryStore);
+// 每种向量模型使用独立的数据库。聊天模型继续使用上面的 OpenAI 兼容接口。
+const kb = createKnowledgeBase('.', embeddingConfig(process.env));
+const registry = await initToolRegistry(memoryStore, kb);
+await kb.syncDocs();
+process.once('exit', () => kb.close());
 
 // 预算由调用方持有，跨轮持续累计——agentLoop 只负责消费它
 const budget: BudgetState = { used: 0, limit: 500000 };
@@ -54,6 +61,7 @@ const builder = new PromptBuilder()
   .pipe('deferredTools', deferredTools())
   // 把记忆索引放在固定规则和工具说明之后。记忆变化时，前面的提示词仍能保持一致。
   .pipe('memoryContext', ctx => ctx.memorySection ?? null)
+  .pipe('ragContext', ragContext(kb))
   .pipe('sessionContext', sessionContext());
 
 // 每次用户提问前重新读取索引。同一轮的多个工具步骤共用这份提示词。
@@ -80,8 +88,8 @@ function showContext() {
   console.log(renderContextView(snapshot));
 }
 
-// 本地命令不写进对话历史，也不会触发模型请求。
-const handleCommand = createDispatcher({ tracker, memoryStore, showContext });
+// 本地命令不写进对话历史。导入使用百炼时会请求向量接口。
+const handleCommand = createDispatcher({ kb, tracker, memoryStore, showContext });
 
 async function ask() {
   rl.question('\n你：', async (input) => {
@@ -96,7 +104,7 @@ async function ask() {
 
     // 输入 /memory 会在本地打印列表并返回 true，随后重新等待输入。
     // 输入“请记住我喜欢 TS 示例”会返回 false，继续往下交给模型判断是否调用 memory 工具。
-    if (handleCommand(trimmed)) {
+    if (await handleCommand(trimmed)) {
       ask();
       return;
     }
@@ -116,6 +124,7 @@ async function ask() {
 
 console.log('Mini Agent v0.1 (type "exit" to quit)\n');
 builder.debug(makePromptCtx());
+console.log('/rag 查看知识库  /ingest 文件路径 导入文档');
 console.log('/memory 查看记忆  /memory search 关键词 搜索记忆');
 console.log('/context 上下文占用  /usage 用量与费用  /cache off|on 模拟关闭或开启缓存优惠');
 showContext();

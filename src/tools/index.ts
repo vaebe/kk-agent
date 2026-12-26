@@ -1,3 +1,5 @@
+import type { KnowledgeBase } from '../rag/knowledge-base'
+import { createRagTools } from './rag-tools'
 import type { MemoryStore } from '../memory/store'
 import { createMemoryTool } from './memory-tools'
 import { type ToolDefinition, ToolRegistry } from './registry'
@@ -50,9 +52,9 @@ const toolSearchTool: ToolDefinition = {
 
 registry.register(toolSearchTool);
 
-export const initToolRegistry = async (memoryStore: MemoryStore) => {
+export const initToolRegistry = async (memoryStore: MemoryStore, kb: KnowledgeBase) => {
 
-  registry.register(...allTools, createMemoryTool(memoryStore));
+  registry.register(...allTools, createMemoryTool(memoryStore), ...createRagTools(kb));
   await registry.registerMCPServer('github', mcpClient, githubMcpTransport);
 
   const allCount = registry.getAll().length;

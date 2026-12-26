@@ -80,12 +80,43 @@ pnpm start
 
 记忆以明文保存在 `.memory/`，已加入 Git 忽略列表。索引和模型读取的内容会发送给模型服务，请勿存放密钥。删除记忆不会删除已有会话中的对话和工具记录。
 
+### 第十二课 · 用 RAG 查询项目文档
+
+启动时会自动检查 `docs/` 第一层的 Markdown 文件（`.md`）。仓库里准备了[上下文管理](docs/context.md)和[跨会话记忆](docs/memory.md)两份示例。运行 `pnpm start` 后，逐行尝试以下输入。
+
+```text
+/rag
+请用 rag_search 查询知识库，什么时候会触发上下文压缩？请注明来源。
+/ingest README.md
+/rag
+请从知识库查找如何配置聊天模型，告诉我对应的环境变量名。
+```
+
+- **导入**。命令 `ingest 文件路径` 和模型工具 `rag_ingest` 共用[同一套导入逻辑](src/rag/knowledge-base.ts)。支持项目内非隐藏的 `.md`、`.markdown` 和 `.txt` 文件。按段落和句子切成最多 1024 个字符的片段。内容未变会跳过，更新同一路径时会替换旧片段。启动时同步删除已从 `docs/` 移除的顶层 `.md` 文件，其他手动导入的文档需要再次导入才能更新。
+- **检索**。[SQLite 三张表](src/rag/sqlite-store.ts)分别存原文、向量和全文索引。系统提示只带片段数量和部分来源。模型调用 `rag_search` 时才会取回片段。[混合检索](src/rag/search.ts)将向量和 BM25 关键词分数分别归一化，权重为 70% 和 30%，再通过 MMR 降低重复内容的排名，默认返回最多 5 条。
+
+#### 选择向量模型
+
+聊天模型继续使用 `OPEN_AI_MODEL`。在 `.env` 中设置 `EMBEDDING_PROVIDER=ollama` 并重启，文档和查询就会通过本机 `http://127.0.0.1:11434/api/embed` 生成 128 维向量。先用 `ollama list` 确认已安装 `qwen3-embedding:4b`，运行时保持 Ollama 服务开启。输入 `/rag` 可查看实际使用的索引。
+
+| EMBEDDING_PROVIDER | 向量来源 | SQLite 文件 |
+|---|---|---|
+| `ollama` | 本机 Qwen3-Embedding-4B，支持语义检索 | `.rag/ollama-qwen3-embedding-4b-128.db` |
+| `local` | 本地词哈希，适合关键词匹配，无需模型服务 | `.rag/local.db` |
+| `dashscope` | [阿里云百炼](https://help.aliyun.com/zh/model-studio/embedding)的 text-embedding-v3，需配置 `DASHSCOPE_API_KEY` | `.rag/text-embedding-v3.db` |
+
+未指定模式时，已有百炼密钥的项目沿用百炼，其余默认使用 Ollama。Ollama 请求失败时不会自动切换到云端。向量在本地生成时无需支付向量 API 费用，检索出的片段仍会随对话发给聊天模型。百炼模式会把导入文档和搜索词发送给百炼，可能单独计费，未计入 `/usage`。
+
+Node.js 26 内置 SQLite 加载 `sqlite-vec` 扩展。不同模型的索引相互隔离，包含明文片段，已加入 Git 忽略列表。切换模式后，启动时会自动同步 `docs/*.md`，其他文档需在新模式中重新导入。
+
 ### 查看上下文和缓存费用
 
-启动时会显示 16 × 16 的上下文占用图。对话中可随时输入以下本地命令，命令不会写入会话，也不会请求模型。
+启动时会显示 16 × 16 的上下文占用图。对话中可随时输入以下本地命令，命令不会写入会话，也不会调用聊天模型。
 
 | 命令 | 用途 |
 |---|---|
+| `/rag` | 查看向量模式、片段数和文档来源 |
+| `/ingest 文件路径` | 导入或更新一份文档 |
 | `/memory` | 列出当前项目的记忆 |
 | `/memory search 关键词` | 搜索记忆 |
 | `/context` | 按字符估算系统提示、记忆索引、工具定义和历史消息的占用，显示离 75% 自动压缩线还有多少空间 |
@@ -127,6 +158,7 @@ pnpm start
 | [本地检索](src/tools/search-tools.ts) | `glob` 按路径匹配文件，`grep` 搜索文件内容 |
 | [网页检索](src/tools/search-tools.ts) | `web_search`、`fetch_url` |
 | [执行命令](src/tools/shell-tools.ts) | `bash`，单次超时 10 秒 |
+| [项目知识库](src/tools/rag-tools.ts) | `rag_ingest` 导入文档，`rag_search` 检索相关片段 |
 | [跨会话记忆](src/tools/memory-tools.ts) | `memory`，保存、列出、搜索、读取或删除记忆 |
 | [辅助工具](src/tools/utility-tools.ts) | `start_preview`、`calculator`、`get_weather`（固定示例数据） |
 | [GitHub MCP](src/tools/index.ts) | 模型先用 `tool_search` 获取指定工具的参数定义，下一步即可调用对应的 `mcp__github__*` 工具 |

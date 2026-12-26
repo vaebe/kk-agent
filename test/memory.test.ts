@@ -70,18 +70,18 @@ test('拒绝越界访问、符号链接、删除索引和文件名冲突', t => 
   assert.equal(readFileSync(outside, 'utf8'), 'outside');
 });
 
-test('命令本地分发，查询保留大小写，旧的缓存命令依然可用', t => {
+test('命令本地分发，查询保留大小写，旧的缓存命令依然可用', async t => {
   const { store } = setup(t);
   store.save(entry);
   const tracker = new UsageTracker();
   const log = t.mock.method(console, 'log', () => {});
   const handle = createDispatcher({ tracker, memoryStore: store, showContext() {} });
-  assert.ok(handle('/memory'));
-  assert.ok(handle('/memory search TYPESCRIPT'));
+  assert.ok(await handle('/memory'));
+  assert.ok(await handle('/memory search TYPESCRIPT'));
   assert.match(log.mock.calls.at(-1)!.arguments[0], /语言偏好/);
-  assert.ok(handle('/cache off'));
+  assert.ok(await handle('/cache off'));
   assert.equal(tracker.cacheEnabled, false);
-  assert.equal(handle('请记住我的偏好'), false);
+  assert.equal(await handle('请记住我的偏好'), false);
   assert.equal(tracker.totals().steps, 0);
 });
 
