@@ -76,7 +76,7 @@ pnpm start
 
 [记忆存储](src/memory/store.ts) 把每条记忆保存为项目下的独立 Markdown 文件，按 `user`（用户偏好）、`feedback`（纠正反馈）、`project`（项目背景）和 `reference`（外部参考）分类。同类型同名保存会更新原条目。启动和增删时会从这些文件重建 `.memory/MEMORY.md`，请勿直接编辑索引。
 
-每轮用户提问前，Agent 会把索引加入系统提示，最多保留 200 行，发送时限制在 4000 字符内。模型可用 [memory 工具](src/tools/memory-tools.ts) 的 `list`、`search`、`read` 查找详情，也能用 `save` 和 `delete` 修改记忆。新索引从下一轮提问起生效。搜索会匹配名称、描述和正文，多关键词用空格分隔，任一命中即可。
+每轮用户提问前，Agent 会把索引加入系统提示，最多保留 200 行，发送时限制在 4000 字符内。模型可用 [memory 工具](src/tools/memory-tools.ts) 的 `list`、`search`、`read` 查找详情，也能用 `save` 和 `delete` 修改记忆。新索引从下一轮提问起生效。[记忆搜索](src/memory/search.ts) 在本地用 BM25 排序，默认返回最相关的 5 条。关键词出现在名称、摘要、正文里的权重分别是 3、2、1。
 
 记忆以明文保存在 `.memory/`，已加入 Git 忽略列表。索引和模型读取的内容会发送给模型服务，请勿存放密钥。删除记忆不会删除已有会话中的对话和工具记录。
 
@@ -109,6 +109,20 @@ pnpm start
 
 Node.js 26 内置 SQLite 加载 `sqlite-vec` 扩展。不同模型的索引相互隔离，包含明文片段，已加入 Git 忽略列表。切换模式后，启动时会自动同步 `docs/*.md`，其他文档需在新模式中重新导入。
 
+### 第十三课 · 检查和整理记忆
+
+例如，旧记忆里写着认证入口是 `src/legacy/auth.ts`。重构后文件被移走了，这条记忆还会被搜索命中。输入 `/memory` 可以看到带 ⚠️ 的条目，输入 `/lint` 查看[检查结果](src/memory/validator.ts)。这两条命令只在本地查看，不会修改记忆。
+
+| 警告 | 需要核实的内容 |
+|---|---|
+| `stale_path` | 正文提到的本地文件路径已经找不到了 |
+| `never_used` | 长期未读。用户偏好超过 365 天、纠正反馈超过 90 天、项目决策超过 30 天、外部参考超过 14 天才提醒 |
+| `duplicate_name` | 多条记忆名称相同，可能需要合并，也可能只是用途不同 |
+
+保存或更新后重新计时，后续只有 `memory read` 会刷新读取时间。搜索、体检和加载索引都不会延长有效期，超期也不会自动删除。
+
+**输入 [`/dream`](src/commands/dream.ts) 会调用聊天模型，可能直接修改或删除记忆。** 模型先用 `memory lint` 查看问题和正文预览，再判断如何处理，最后报告结果。和普通对话一样，这一轮会写入会话，用量计入 `/usage`。整理后可以再输入 `/lint` 核对。程序不会定时执行整理。
+
 ### 查看上下文和缓存费用
 
 启动时会显示 16 × 16 的上下文占用图。对话中可随时输入以下本地命令，命令不会写入会话，也不会调用聊天模型。
@@ -117,8 +131,9 @@ Node.js 26 内置 SQLite 加载 `sqlite-vec` 扩展。不同模型的索引相�
 |---|---|
 | `/rag` | 查看向量模式、片段数和文档来源 |
 | `/ingest 文件路径` | 导入或更新一份文档 |
-| `/memory` | 列出当前项目的记忆 |
-| `/memory search 关键词` | 搜索记忆 |
+| `/memory` | 列出当前项目的记忆，标记有警告的条目 |
+| `/memory search 关键词` | 按 BM25 相关度展示前 5 条记忆和分数 |
+| `/lint` | 查看失效路径、长期未读和重名提醒 |
 | `/context` | 按字符估算系统提示、记忆索引、工具定义和历史消息的占用，显示离 75% 自动压缩线还有多少空间 |
 | `/usage` | 查看本次启动以来的普通输入、缓存读写、输出、命中率、估算费用和节省金额 |
 | `/cache off` | 从下一次调用开始按全价模拟费用，仍记录接口报告的命中数 |
@@ -159,7 +174,7 @@ Node.js 26 内置 SQLite 加载 `sqlite-vec` 扩展。不同模型的索引相�
 | [网页检索](src/tools/search-tools.ts) | `web_search`、`fetch_url` |
 | [执行命令](src/tools/shell-tools.ts) | `bash`，单次超时 10 秒 |
 | [项目知识库](src/tools/rag-tools.ts) | `rag_ingest` 导入文档，`rag_search` 检索相关片段 |
-| [跨会话记忆](src/tools/memory-tools.ts) | `memory`，保存、列出、搜索、读取或删除记忆 |
+| [跨会话记忆](src/tools/memory-tools.ts) | `memory`，保存、列出、搜索、读取、删除或检查记忆 |
 | [辅助工具](src/tools/utility-tools.ts) | `start_preview`、`calculator`、`get_weather`（固定示例数据） |
 | [GitHub MCP](src/tools/index.ts) | 模型先用 `tool_search` 获取指定工具的参数定义，下一步即可调用对应的 `mcp__github__*` 工具 |
 

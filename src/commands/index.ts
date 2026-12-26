@@ -1,6 +1,7 @@
 import type { MemoryStore } from '../memory/store';
 import type { UsageTracker } from '../usage/tracker';
 import { contextCommands } from './context';
+import { dreamCommands } from './dream';
 import { memoryCommands } from './memory';
 import type { KnowledgeBase } from '../rag/knowledge-base';
 import { ragCommands } from './rag';
@@ -10,14 +11,16 @@ interface CommandContext {
   tracker: UsageTracker;
   memoryStore: MemoryStore;
   showContext: () => void;
+  // /dream 需要模型做判断。其余本地命令无需创建聊天会话也能使用。
+  runTurn?: (prompt: string) => Promise<void>;
 }
 
 export type CommandHandler = (cmd: string, ctx: CommandContext) => boolean | Promise<boolean>;
 
-// 命令返回 true 表示已经处理，只有未识别的输入才交给模型。
+// 命令返回 true 表示已经处理。/dream 已经请求了模型，入口不需要再发送一遍。
 // 这里返回一个函数。它会记住传入的 ctx，所以每次处理输入都能访问同一份记忆和用量统计。
 export function createDispatcher(ctx: CommandContext) {
-  const handlers = [contextCommands, memoryCommands, ragCommands];
+  const handlers = [contextCommands, memoryCommands, ragCommands, dreamCommands];
   return async (input: string) => {
     // 只去掉开头的斜杠。例如 /memory search Vue 变成 memory search Vue。
     const cmd = input.replace(/^\//, '');

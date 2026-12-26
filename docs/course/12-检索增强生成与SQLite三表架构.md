@@ -357,4 +357,4 @@ SELECT text, source, chunk_index FROM chunks WHERE id = ?;
 
 ---
 
-上一课 [11 跨会话记忆](11-跨会话记忆.md)
+上一课 [11 跨会话记忆](11-跨会话记忆.md) · 下一课 [13 记忆体检与自动整理](13-记忆体检与自动整理.md)
