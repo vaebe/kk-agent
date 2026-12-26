@@ -1,3 +1,4 @@
+import { normalizeUsage, readCacheHit, type UsageTracker } from '../usage/tracker';
 import { generateText, type LanguageModel, type ModelMessage } from 'ai';
 import { estimateMessageTokens } from './defense';
 import { isFailure, textToolResultOutput, toolResultOutputToText } from './tool-result-output';
@@ -130,6 +131,7 @@ export async function summarize(
   messages: ModelMessage[],
   existingSummary?: string,
   windowSize = Infinity,
+  tracker?: UsageTracker,
 ): Promise<CompactionResult> {
   const unchanged = { messages, summary: existingSummary ?? '', compressedCount: 0, usedTokens: 0 };
 
@@ -168,12 +170,15 @@ export async function summarize(
   if (promptTokens >= windowSize) return unchanged;
 
   try {
-    const { text: summary, usage } = await generateText({
+    const { text: summary, usage, response } = await generateText({
       model,
+      include: { responseBody: true },
       system: COMPRESS_PROMPT,
       prompt: userPrompt,
     });
 
+    // 即使摘要为空，模型也已经产生了用量。
+    tracker?.record(typeof model === 'string' ? model : model.modelId, normalizeUsage(usage, readCacheHit(response.body)));
     const usedTokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
     if (!summary.trim()) return { ...unchanged, usedTokens };
 

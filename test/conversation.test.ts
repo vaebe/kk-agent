@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createOpenAI } from '@ai-sdk/openai';
 import type { ModelMessage } from 'ai';
+import { UsageTracker } from '../src/usage/tracker';
 import { agentLoop } from '../src/agent/loop';
 import { Conversation } from '../src/context/conversation';
 import { TokenTracker } from '../src/context/defense';
@@ -20,7 +21,8 @@ test('同一轮第二步发送截断结果，存档保持原样，usage 逐步�
       const chunks = [
         { choices: [{ index: 0, delta, finish_reason: null }] },
         { choices: [{ index: 0, delta: {}, finish_reason: first ? 'tool_calls' : 'stop' }],
-          usage: { prompt_tokens: first ? 50 : 200, completion_tokens: 10, total_tokens: first ? 60 : 210 } },
+          usage: { ...(first ? { prompt_tokens_details: { cached_tokens: 20 } } : { prompt_cache_hit_tokens: 150 }),
+            prompt_tokens: first ? 50 : 200, completion_tokens: 10, total_tokens: first ? 60 : 210 } },
       ];
       return new Response(chunks.map(x => 'data: ' + JSON.stringify(x) + '\n\n').join('') + 'data: [DONE]\n\n',
         { headers: { 'Content-Type': 'text/event-stream' } });
@@ -35,7 +37,11 @@ test('同一轮第二步发送截断结果，存档保持原样，usage 逐步�
   const conversation = new Conversation({ appendAll: items => saved.push(...items) }, tracker);
   conversation.append([{ role: 'user', content: 'read' }]);
   const budget = { used: 0, limit: 5000 };
-  await agentLoop(model, registry, conversation, 'system', budget);
+  const usage = new UsageTracker();
+  await agentLoop(model, registry, conversation, 'system', budget, usage);
+  assert.equal(usage.totals().steps, 2);
+  assert.equal(usage.totals().cacheReadTokens, 170);
+  assert.equal(usage.totals().inputTokens, 80);
   assert.equal(requests.length, 2);
   assert.match(requests[1], /已截断/);
   assert.doesNotMatch(requests[1], /middle/);
@@ -50,7 +56,7 @@ test('恢复旧记录后，只有达到 75% 才发起摘要，后续请求复用
   const model = createOpenAI({ apiKey: 'offline', fetch: async () => {
     calls++;
     return Response.json({ choices: [{ index: 0, message: { role: 'assistant', content: '短摘要' }, finish_reason: 'stop' }],
-      usage: { prompt_tokens: 800, completion_tokens: 10, total_tokens: 810 } });
+      usage: { prompt_tokens: 800, prompt_cache_hit_tokens: 400, completion_tokens: 10, total_tokens: 810 } });
   } }).chat('offline');
   const history: ModelMessage[] = Array.from({ length: 8 }, (_, i) =>
     ({ role: i % 2 ? 'assistant' : 'user', content: i ? 'ok' : 'x'.repeat(1400) }));
@@ -60,7 +66,10 @@ test('恢复旧记录后，只有达到 75% 才发起摘要，后续请求复用
   await conversation.prepare(model, '', '');
   assert.equal(calls, 0);
   tracker.updateFromAPI(750);
-  const prepared = await conversation.prepare(model, '', '');
+  const usage = new UsageTracker();
+  const prepared = await conversation.prepare(model, '', '', usage);
+  assert.equal(usage.totals().steps, 1);
+  assert.equal(usage.totals().cacheReadTokens, 400);
   assert.equal(prepared.usedTokens, 810);
   assert.equal(prepared.messages.length, 7);
   assert.match(String(prepared.messages[0].content), /短摘要/);

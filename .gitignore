@@ -7,3 +7,6 @@ node_modules
 
 # 本地会话可能包含用户输入和工具返回的文件内容。
 .sessions/*
+
+# 本地模型用量记录
+.usage/

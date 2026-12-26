@@ -4,7 +4,7 @@ import { isFailure, textToolResultOutput, toolResultOutputToText, truncateText }
 // ── Layer 1: Token Estimation ────────────────────────
 
 const CONTEXT_WINDOW = 200_000;
-const ACTION_RATIO = 0.75;
+export const ACTION_RATIO = 0.75;
 const TOKENS_PER_CHAR = 1.2 / 4;
 
 export class TokenTracker {
@@ -77,7 +77,7 @@ function countMessageChars(message: ModelMessage): number {
   return chars;
 }
 
-function countMessagesChars(messages: ModelMessage[]): number {
+function countMessagesChars(messages: readonly ModelMessage[]): number {
   let chars = 0;
   for (const message of messages) {
     chars += countMessageChars(message);
@@ -85,7 +85,7 @@ function countMessagesChars(messages: ModelMessage[]): number {
   return chars;
 }
 
-export function estimateMessageTokens(messages: ModelMessage[]): number {
+export function estimateMessageTokens(messages: readonly ModelMessage[]): number {
   const chars = countMessagesChars(messages);
   // 4 chars per token, with 1.2x safety factor for Chinese
   return Math.ceil(chars * TOKENS_PER_CHAR);

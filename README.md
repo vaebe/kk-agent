@@ -27,7 +27,7 @@ OPEN_AI_API_KEY=your-model-api-key
 GITHUB_PERSONAL_ACCESS_TOKEN=your-github-token
 ```
 
-- **模型服务**需要支持 OpenAI 兼容的 Chat Completions、流式输出和工具调用。请确认地址属于你信任的服务商，且与密钥匹配。默认模型是 `deepseek-v4.1-flash-1017`。如果服务商使用其他模型名，请修改 [src/index.ts](src/index.ts) 中的 `oai.chat(...)`。
+- **模型服务**需要支持 OpenAI 兼容的 Chat Completions、流式输出和工具调用。请确认地址属于你信任的服务商，且与密钥匹配。默认模型是 `deepseek-v4.1-flash-1017`。在 `.env` 设置 `OPEN_AI_MODEL=qwen4-max` 即可切换模型，需确保当前服务商支持该模型。
 - **GitHub 令牌**在启动时就会用到。即使只想读本地文件，程序也会先连接 [GitHub MCP 服务](src/tools/mcp-client.ts) 并获取工具列表。连接或鉴权失败会阻止进入对话。客户端请求只读访问仓库、Issue 和 Pull Request，建议仅授予所需仓库的读取权限。
 - **网页搜索和抓取**使用 Keenable。如需配置该服务的密钥，在 `.env` 中另加一行 `KEENABLE_AI=你的密钥`。
 
@@ -63,7 +63,24 @@ pnpm start
 
 可在 `.env` 中设置 `CONTEXT_WINDOW`，单位为 token，默认 200000，请按实际模型调整。它限制单次请求的上下文，和跨轮累计的 500000 token 预算分开计算。程序用接口返回的输入用量校准估算，新增内容按字符粗估，中文或多媒体内容可能有较大误差。
 
-清理、摘要只影响内存。每步成功后，模型回复和工具执行阶段返回的结果都会追加到会话文件。重启后可能重新生成摘要。运行 `pnpm test` 可离线验证，不需要模型密钥。
+清理、摘要只影响内存。每步成功后，模型回复和工具执行阶段返回的结果都会追加到会话文件。重启后可能重新生成摘要。
+
+### 查看上下文和缓存费用
+
+启动时会显示 16 × 16 的上下文占用图。对话中可随时输入以下本地命令，命令不会写入会话，也不会请求模型。
+
+| 命令 | 用途 |
+|---|---|
+| `/context` | 按字符估算系统提示、工具定义和历史消息的占用，显示离 75% 自动压缩线还有多少空间 |
+| `/usage` | 查看本次启动以来的普通输入、缓存读写、输出、命中率、估算费用和节省金额 |
+| `/cache off` | 从下一次调用开始按全价模拟费用，仍记录接口报告的命中数 |
+| `/cache on` | 恢复按缓存读写单价估算费用 |
+
+可以先聊几轮，输入 `/usage`，再用 `/cache off` 聊一轮并查看费用变化。开关只影响本地估算，不改变服务端的缓存策略或实际账单。接口未提供缓存明细时按零命中估算。上下文图按字符估算各部分，可能和请求前经过接口校准的总量不同。
+
+[价格表](src/usage/tracker.ts) 按每百万 token 的美元单价计费。`deepseek-v4.1-flash-1017` 和 `deepseek-v4.1-flash-1214` 固定采用 [DeepSeek Flash 峰时价](https://api-docs.deepseek.com/quick_start/pricing/)。[qwen4-max](https://www.alibabacloud.com/help/en/model-studio/model-routing)、[glm-5.4](https://www.alibabacloud.com/help/en/model-studio/glm-5-4) 和 [kimi-k3.1-pro](https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro) 采用阿里云百炼国际区参考价。缓存写入按普通输入价估算。未配置单价时只显示用量。普通请求和摘要请求都会追加到 `.usage/today.jsonl`，只记录用量和费用等统计信息。该文件跨启动追加，不按日期自动清空，面板只统计本次运行。
+
+运行 `pnpm test` 可离线验证，不需要模型密钥。
 
 ## 生成并预览页面
 

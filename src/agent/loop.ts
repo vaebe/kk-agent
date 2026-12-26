@@ -1,4 +1,5 @@
 import { streamText, type ModelMessage, type LanguageModel } from 'ai';
+import { normalizeUsage, readCacheHit, type UsageTracker } from '../usage/tracker';
 import type { Conversation } from '../context/conversation';
 import type { ToolRegistry } from '../tools/registry'
 import { detect, recordCall, recordResult, resetHistory } from './loop-detection';
@@ -21,6 +22,7 @@ export async function agentLoop(
   conversation: Conversation,
   system: string,
   budget: BudgetState,
+  tracker?: UsageTracker,
 ) {
   let step = 0;
   resetHistory();
@@ -33,8 +35,7 @@ export async function agentLoop(
     step++;
     console.log(`\n--- Step ${step} ---`);
 
-    const definitions = registry.getActiveTools().map(({ name, description, parameters }) => ({ name, description, parameters }));
-    const prepared = await conversation.prepare(model, system, JSON.stringify(definitions));
+    const prepared = await conversation.prepare(model, system, registry.describeActiveTools(), tracker);
     budget.used += prepared.usedTokens;
     if (prepared.full || budget.used >= budget.limit) {
       console.log(prepared.full ? '[上下文已满，本步未发送，请缩短输入或开启新会话]' : '[Token 预算耗尽]');
@@ -48,6 +49,7 @@ export async function agentLoop(
     let lastToolCall: { name: string; input: unknown } | null = null;
     const reminders: ModelMessage[] = [];
     let replies: ModelMessage[];
+    let rawHit: number | undefined;
     let stepUsage: Awaited<ReturnType<typeof streamText>['usage']>;
 
     // 步骤级重试：包裹整个 stream 消费过程
@@ -63,6 +65,7 @@ export async function agentLoop(
               reasoningEffort: 'low',
             },
           },
+          include: { rawChunks: true },
           maxRetries: 0,
           onError: () => { }
         });
@@ -70,6 +73,10 @@ export async function agentLoop(
         // 按事件类型展示回复文本、工具参数和执行结果。
         for await (const part of result.stream) {
           switch (part.type) {
+            case 'raw':
+              rawHit = readCacheHit(part.rawValue) ?? rawHit;
+              break;
+
             case 'text-delta':
               // 控制台输出
               process.stdout.write(part.text);
@@ -117,12 +124,22 @@ export async function agentLoop(
         const delay = calculateDelay(attempt);
         console.log(`  [重试] 第 ${attempt}/${MAX_RETRIES} 次失败，${delay}ms 后重试...`);
         await sleep(delay);
+        rawHit = undefined;
         reminders.length = 0;
         hasToolCall = false;
         fullText = '';
         shouldBreak = false;
         lastToolCall = null;
       }
+    }
+
+    // 只在本步成功后记一次账。缓存折扣影响费用，不改变上下文大小或 Token 预算。
+    const modelId = typeof model === 'string' ? model : model.modelId;
+    const usage = normalizeUsage(stepUsage, rawHit);
+    const record = tracker?.record(modelId, usage);
+    if (record && usage.cacheReadTokens > 0) {
+      const cost = record.cost === null ? '未配置单价' : '$' + record.cost.toFixed(8);
+      console.log(`  [cache hit] 命中 ${usage.cacheReadTokens} tokens，本步估算 ${cost}`);
     }
 
     // inputTokens 只覆盖刚发送的输入，本步新增的消息需要另计。

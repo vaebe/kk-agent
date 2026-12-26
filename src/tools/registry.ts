@@ -95,6 +95,11 @@ export class ToolRegistry {
     });
   }
 
+  // /context 和请求前的估算使用同一份工具描述。
+  describeActiveTools(): string {
+    return JSON.stringify(this.getActiveTools().map(({ name, description, parameters }) => ({ name, description, parameters })));
+  }
+
   getDeferredToolSummary(): string {
     const deferred = this.getAll().filter(tool => {
       return tool.shouldDefer && !this.discoveredTools.has(tool.name);

@@ -1,3 +1,4 @@
+import type { UsageTracker } from '../usage/tracker';
 import type { LanguageModel, ModelMessage } from 'ai';
 import type { SessionEntry, SessionStore } from '../session/store';
 import { microcompact, summarize } from './compressor';
@@ -41,7 +42,12 @@ export class Conversation {
     this.messages = messages;
   }
 
-  async prepare(model: LanguageModel, system: string, tools: string) {
+  // 看板只读当前历史，不能因为查看用量就触发修剪或调用摘要模型。
+  get history(): readonly ModelMessage[] {
+    return this.messages;
+  }
+
+  async prepare(model: LanguageModel, system: string, tools: string, usageTracker?: UsageTracker) {
     // 首次估算系统提示和工具定义。API 校准后只计工具列表变化的差额。
     const overhead = system + tools;
     if (overhead !== this.overhead) {
@@ -66,7 +72,7 @@ export class Conversation {
       this.replace(microcompact(this.messages).messages);
     }
     if (this.tracker.status.needsAction) {
-      const result = await summarize(model, this.messages, this.summary, window);
+      const result = await summarize(model, this.messages, this.summary, window, usageTracker);
       usedTokens = result.usedTokens;
       if (result.compressedCount && estimateMessageTokens(result.messages) < estimateMessageTokens(this.messages)) {
         // 例如前 4 条消息合成 1 条摘要，数组就少了 3 条（shift = 3）。
