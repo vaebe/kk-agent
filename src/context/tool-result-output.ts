@@ -35,3 +35,21 @@ export function toolResultOutputToText(output: ToolResultOutput): string {
         .join('\n');
   }
 }
+
+/** 省略提示也占空间。上限很小时避免 slice(-0) 返回全文。 */
+export function truncateText(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  if (limit <= 0) return '';
+  const marker = limit >= 32 ? '\n… [已截断] …\n' : '…';
+  const available = limit - marker.length;
+  const head = Math.ceil(available * 0.6);
+  const tail = available - head;
+  return text.slice(0, head) + marker + text.slice(text.length - tail);
+}
+
+export function isFailure(output: ToolResultOutput): boolean {
+  if (output.type === 'error-text' || output.type === 'error-json' || output.type === 'execution-denied') return true;
+  // 本地工具也会直接返回错误字符串，避免把源码里出现的 error 当成执行失败。
+  return /^(?:命令执行失败|请求失败|抓取失败|错误[：:]|文件不存在|目录不存在|未找到匹配内容|找到 \d+ 处匹配|error\b|permission denied|timeout\b)/i
+    .test(toolResultOutputToText(output).trimStart());
+}

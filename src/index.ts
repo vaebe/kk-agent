@@ -9,8 +9,8 @@ import {
   PromptBuilder, coreRules, toolGuide, deferredTools, sessionContext,
 } from './context/prompt-builder';
 import type { PromptContext } from './context/prompt-builder';
-import { microcompact, summarize, estimateTokens } from './context/compressor';
-import { textToolResultOutput } from './context/tool-result-output';
+import { Conversation } from './context/conversation';
+import { TokenTracker } from './context/defense';
 
 // 通过环境变量指定的 OpenAI 兼容接口连接模型服务。
 const oai = createOpenAI({
@@ -33,40 +33,10 @@ const rl = createInterface({ input: process.stdin, output: process.stdout })
 const isContinue = process.argv.includes('--continue');
 const sessionId = 'default';
 const store = new SessionStore(sessionId);
-
-let messages: ModelMessage[] = [];
-if (isContinue && store.exists()) {
-  messages = store.load();
-  console.log(`\n[Session] 恢复会话 "${sessionId}"，${messages.length} 条历史消息`);
-} else {
-  console.log(`\n[Session] 新会话 "${sessionId}"`);
-}
-
-let summary = '';
-
-// ── 压缩演示 ──
-const beforeTokens = estimateTokens(messages);
-console.log(`\n[压缩前] ${messages.length} 条消息, ~${beforeTokens} tokens`);
-
-// Layer 1: Microcompact
-const mc = microcompact(messages);
-messages = mc.messages;
-const afterMCTokens = estimateTokens(messages);
-console.log(`[Layer 1: Microcompact] 清理了 ${mc.cleared} 个工具结果, ~${afterMCTokens} tokens`);
-
-// Layer 2: LLM Summarization
-const compResult = await summarize(model, messages, summary);
-messages = compResult.messages;
-summary = compResult.summary;
-const afterSumTokens = estimateTokens(messages);
-if (compResult.compressedCount > 0) {
-  console.log(`[Layer 2: Summarization] 压缩了 ${compResult.compressedCount} 条消息, ~${afterSumTokens} tokens`);
-  console.log(`[摘要预览] ${summary.slice(0, 150)}...`);
-} else {
-  console.log(`[Layer 2: Summarization] 未触发（消息量不够）`);
-}
-
-console.log(`[压缩后] ${messages.length} 条消息, ~${afterSumTokens} tokens (节省 ${beforeTokens - afterSumTokens} tokens)\n`);
+const tracker = new TokenTracker(process.env.CONTEXT_WINDOW === undefined ? undefined : Number(process.env.CONTEXT_WINDOW));
+const entries = isContinue ? store.loadEntries() : [];
+const conversation = new Conversation(store, tracker, entries);
+console.log(entries.length ? `[Session] 恢复 ${entries.length} 条历史消息` : '[Session] 新会话');
 
 const builder = new PromptBuilder()
   .pipe('coreRules', coreRules())
@@ -78,7 +48,7 @@ const builder = new PromptBuilder()
 const promptCtx: PromptContext = {
   toolCount: registry.getActiveTools().length,
   deferredToolSummary: registry.getDeferredToolSummary(),
-  sessionMessageCount: messages.length,
+  sessionMessageCount: entries.length,
   sessionId,
 };
 const SYSTEM = builder.build(promptCtx);
@@ -97,17 +67,9 @@ async function ask() {
 
     // 先保存用户输入，即使模型调用中断，也能从文件中恢复这条消息。
     const userMsg: ModelMessage = { role: 'user', content: trimmed };
-    messages.push(userMsg);
-    store.append(userMsg);
+    conversation.append([userMsg]);
+    await agentLoop(model, registry, conversation, SYSTEM, budget);
 
-    // 用户输入已经写入文件，从这里开始截取本轮新增消息，避免重复保存。
-    const beforeLen = messages.length;
-    // 执行本轮模型与工具交互，并由循环更新对话历史。
-    await agentLoop(model, registry, messages, SYSTEM, budget);
-
-    // 按原顺序保存模型回复和工具结果，恢复时保留调用与结果的对应关系。
-    const newMessages = messages.slice(beforeLen);
-    store.appendAll(newMessages);
     // 本轮回复结束后，再等待下一次输入。
     ask()
   })

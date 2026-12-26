@@ -1,5 +1,6 @@
 import { generateText, type LanguageModel, type ModelMessage } from 'ai';
-import { textToolResultOutput, toolResultOutputToText } from './tool-result-output';
+import { estimateMessageTokens } from './defense';
+import { isFailure, textToolResultOutput, toolResultOutputToText } from './tool-result-output';
 
 /**
  * 将整条消息转成压缩器用于估算 token 和生成摘要的文本。
@@ -26,12 +27,6 @@ function messageToText(message: ModelMessage): string {
         return `[${part.type}]`;
     }
   }).join('\n');
-}
-
-/** 按每 4 个字符约 1 个 token 粗估，媒体只计算占位符长度。 */
-export function estimateTokens(messages: ModelMessage[]): number {
-  const chars = messages.reduce((sum, message) => sum + messageToText(message).length, 0);
-  return Math.ceil(chars / 4);
 }
 
 // 第一层：本地清理旧工具结果，无需调用模型。
@@ -71,7 +66,7 @@ export function microcompact(messages: ModelMessage[]): {
 
       // 保留失败和拒绝信息，避免把它们改写成普通的成功结果。
       const { output } = part;
-      if (output.type === 'error-text' || output.type === 'error-json' || output.type === 'execution-denied') continue;
+      if (isFailure(output) || toolResultOutputToText(output).length <= CLEARED_TEXT.length) continue;
       if (output.type === 'text' && output.value === CLEARED_TEXT) continue;
 
       // 仅在首次清理时复制内容数组，避免改动原始历史。
@@ -112,7 +107,6 @@ const COMPRESS_PROMPT = `你是一个对话压缩系统。你的任务是把 Age
 - 不要写笼统的概述，只保留具体的、可操作的信息
 - 总长度控制在 800 字以内`;
 
-const CONTEXT_TOKEN_THRESHOLD = 300;
 const KEEP_RECENT_MESSAGES = 6;
 
 export interface CompactionResult {
@@ -120,6 +114,7 @@ export interface CompactionResult {
   summary: string;
   /** 本轮被摘要替换的原始消息数，不含已识别的上轮摘要。 */
   compressedCount: number;
+  usedTokens: number;
 }
 
 function formatSummary(summary: string): string {
@@ -127,15 +122,16 @@ function formatSummary(summary: string): string {
 }
 
 /**
- * 用新摘要替换较早的对话。未达到阈值、模型调用失败或摘要为空时保留原历史。
+ * 用新摘要替换较早的对话。模型调用失败或摘要为空时保留原历史。
  * 连续压缩时，将上轮返回的 summary 作为 existingSummary 传入。
  */
 export async function summarize(
   model: LanguageModel,
   messages: ModelMessage[],
   existingSummary?: string,
+  windowSize = Infinity,
 ): Promise<CompactionResult> {
-  const unchanged = { messages, summary: existingSummary ?? '', compressedCount: 0 };
+  const unchanged = { messages, summary: existingSummary ?? '', compressedCount: 0, usedTokens: 0 };
 
   // 至少保留最近 6 条消息，再向前找到用户发言，避免拆开工具调用和结果。
   let alignedIdx = messages.length - KEEP_RECENT_MESSAGES;
@@ -148,7 +144,7 @@ export async function summarize(
   const first = messages[0];
   const hasSummary = existingSummary && first.role === 'user' && first.content === formatSummary(existingSummary);
   const start = hasSummary ? 1 : 0;
-  if (alignedIdx <= start || estimateTokens(messages) < CONTEXT_TOKEN_THRESHOLD) return unchanged;
+  if (alignedIdx <= start) return unchanged;
 
   const conversationText = messages.slice(start, alignedIdx)
     .map(msg => {
@@ -164,14 +160,22 @@ export async function summarize(
     ? `## 已有摘要（上一次压缩的结果）\n\n${existingSummary}\n\n## 需要压缩的新对话\n\n${conversationText}`
     : conversationText;
 
+  // 恢复的历史可能连摘要请求也装不下，避免直接发送已知超限的请求。
+  const promptTokens = estimateMessageTokens([
+    { role: 'system', content: COMPRESS_PROMPT },
+    { role: 'user', content: userPrompt },
+  ]);
+  if (promptTokens >= windowSize) return unchanged;
+
   try {
-    const { text: summary } = await generateText({
+    const { text: summary, usage } = await generateText({
       model,
       system: COMPRESS_PROMPT,
       prompt: userPrompt,
     });
 
-    if (!summary.trim()) return unchanged;
+    const usedTokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
+    if (!summary.trim()) return { ...unchanged, usedTokens };
 
     const summaryMessage: ModelMessage = {
       role: 'user',
@@ -182,6 +186,7 @@ export async function summarize(
       messages: [summaryMessage, ...messages.slice(alignedIdx)],
       summary,
       compressedCount: alignedIdx - start,
+      usedTokens,
     };
   } catch (err) {
     console.error('[Compaction] LLM 摘要失败:', err);

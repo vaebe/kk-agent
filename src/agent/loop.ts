@@ -1,4 +1,5 @@
-import { streamText, type ModelMessage, type LanguageModelResponseMetadata } from 'ai';
+import { streamText, type ModelMessage, type LanguageModel } from 'ai';
+import type { Conversation } from '../context/conversation';
 import type { ToolRegistry } from '../tools/registry'
 import { detect, recordCall, recordResult, resetHistory } from './loop-detection';
 import { isRetryable, calculateDelay, sleep } from './retry';
@@ -15,9 +16,9 @@ export interface BudgetState {
 }
 
 export async function agentLoop(
-  model: any,
+  model: LanguageModel,
   registry: ToolRegistry,
-  messages: ModelMessage[],
+  conversation: Conversation,
   system: string,
   budget: BudgetState,
 ) {
@@ -25,15 +26,28 @@ export async function agentLoop(
   resetHistory();
 
   while (step < MAX_STEPS) {
+    if (budget.used >= budget.limit) {
+      console.log('[Token 预算耗尽]');
+      break;
+    }
     step++;
     console.log(`\n--- Step ${step} ---`);
+
+    const definitions = registry.getActiveTools().map(({ name, description, parameters }) => ({ name, description, parameters }));
+    const prepared = await conversation.prepare(model, system, JSON.stringify(definitions));
+    budget.used += prepared.usedTokens;
+    if (prepared.full || budget.used >= budget.limit) {
+      console.log(prepared.full ? '[上下文已满，本步未发送，请缩短输入或开启新会话]' : '[Token 预算耗尽]');
+      break;
+    }
 
     // 记录本步是否调用工具，用于决定是否继续请求模型。
     let hasToolCall = false;
     let fullText = '';
     let shouldBreak = false;
     let lastToolCall: { name: string; input: unknown } | null = null;
-    let stepResponse: Awaited<LanguageModelResponseMetadata>;
+    const reminders: ModelMessage[] = [];
+    let replies: ModelMessage[];
     let stepUsage: Awaited<ReturnType<typeof streamText>['usage']>;
 
     // 步骤级重试：包裹整个 stream 消费过程
@@ -43,7 +57,7 @@ export async function agentLoop(
           model,
           system,
           tools: registry.toAISDKFormat(),
-          messages,
+          messages: prepared.messages,
           providerOptions: {
             openai: {
               reasoningEffort: 'low',
@@ -73,7 +87,7 @@ export async function agentLoop(
                 if (detection.level === 'critical') {
                   shouldBreak = true;
                 } else {
-                  messages.push({
+                  reminders.push({
                     role: 'user' as const,
                     content: `[系统提醒] ${detection.message}。请换一个思路解决问题，不要重复同样的操作。`,
                   });
@@ -92,7 +106,7 @@ export async function agentLoop(
           }
         }
 
-        stepResponse = (await result.finalStep).response
+        replies = (await result.finalStep).response.messages;
         // 本次对话的消耗 token 信息
         stepUsage = await result.usage;
 
@@ -103,6 +117,7 @@ export async function agentLoop(
         const delay = calculateDelay(attempt);
         console.log(`  [重试] 第 ${attempt}/${MAX_RETRIES} 次失败，${delay}ms 后重试...`);
         await sleep(delay);
+        reminders.length = 0;
         hasToolCall = false;
         fullText = '';
         shouldBreak = false;
@@ -110,21 +125,18 @@ export async function agentLoop(
       }
     }
 
+    // inputTokens 只覆盖刚发送的输入，本步新增的消息需要另计。
+    conversation.append([...replies, ...reminders], stepUsage.inputTokens);
+    budget.used += (stepUsage.inputTokens ?? 0) + (stepUsage.outputTokens ?? 0);
+
     if (shouldBreak) {
       console.log('\n[循环检测触发，Agent 已停止]');
       break;
     }
 
-    messages.push(...stepResponse!.messages);
-
-    // Token 预算追踪：budget 由调用方持有，跨轮持续累计-输入输出 token
-    const inp = typeof stepUsage?.inputTokens === 'number' ? stepUsage.inputTokens : (stepUsage?.inputTokens ?? 0);
-    const out = typeof stepUsage?.outputTokens === 'number' ? stepUsage.outputTokens : (stepUsage?.outputTokens ?? 0);
-    budget.used += inp + out;
-
     const pct = Math.round(budget.used / budget.limit * 100);
     console.log(`  [Token] ${budget.used}/${budget.limit} (${pct}%)`);
-    if (budget.used > budget.limit) {
+    if (budget.used >= budget.limit) {
       console.log('\n[Token 预算耗尽，强制停止]');
       break;
     }

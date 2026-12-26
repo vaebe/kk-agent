@@ -1,3 +1,4 @@
+import { truncateText } from '../context/tool-result-output';
 import { jsonSchema } from 'ai';
 import type { Client, Transport } from '@modelcontextprotocol/client';
 
@@ -218,13 +219,5 @@ export class ToolRegistry {
 }
 
 export function truncateResult(text: string, maxChars: number = DEFAULT_MAX_RESULT_CHARS): string {
-  if (text.length <= maxChars) return text;
-
-  const headSize = Math.floor(maxChars * 0.6);
-  const tailSize = maxChars - headSize;
-  const head = text.slice(0, headSize);
-  const tail = text.slice(-tailSize);
-  const dropped = text.length - headSize - tailSize;
-
-  return `${head}\n\n... [省略 ${dropped} 字符] ...\n\n${tail}`;
+  return truncateText(text, maxChars);
 }

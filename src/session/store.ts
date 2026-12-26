@@ -44,24 +44,29 @@ export class SessionStore {
   }
 
   load(): ModelMessage[] {
+    return this.loadEntries().map(entry => entry.message);
+  }
+
+  // 恢复时沿用写入时间，避免重启后让过期工具结果重新变新。
+  loadEntries(): SessionEntry[] {
     if (!existsSync(this.filePath)) return [];
 
     const content = readFileSync(this.filePath, 'utf-8').trim();
     if (!content) return [];
 
-    const messages: ModelMessage[] = [];
+    const entries: SessionEntry[] = [];
     for (const line of content.split('\n')) {
       if (!line.trim()) continue;
       try {
         const entry: SessionEntry = JSON.parse(line);
         if (entry.type === 'message') {
-          messages.push(entry.message);
+          entries.push(entry);
         }
       } catch {
         // 写入中断可能留下不完整的 JSON，跳过这一行，继续恢复其他消息。
       }
     }
-    return messages;
+    return entries;
   }
 
   exists(): boolean {
