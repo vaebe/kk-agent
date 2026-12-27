@@ -4,7 +4,7 @@
 
 > **运行前请注意**：本地工具可以直接覆盖文件和执行 Shell 命令，执行前不会逐次询问。文件访问范围也不限于仓库目录。建议先在隔离环境中试用，避免让工具读取密钥或其他敏感文件。工具结果可能发给模型服务，并保存在本地会话中。
 
-[课程复习笔记](docs/course/README.md) · 从终端对话讲到技能和插件。
+[课程复习笔记](docs/course/README.md) · 从终端对话讲到技能、插件和飞书通道。
 
 ## 快速开始
 
@@ -21,15 +21,16 @@ cp -n .env.example .env
 
 ### 2. 配置服务
 
-打开根目录的 `.env`，填写模型配置，再补上模板里没有的 GitHub 令牌。以下值均为占位示例。
+打开根目录的 `.env`，填写模型配置和 GitHub 令牌。以下值均为占位示例。
 
 ```dotenv
 OPEN_AI_BASE_URL=https://your-provider.example/v1
 OPEN_AI_API_KEY=your-model-api-key
+OPEN_AI_MODEL=qwen4-max
 GITHUB_PERSONAL_ACCESS_TOKEN=your-github-token
 ```
 
-- **模型服务**需要支持 OpenAI 兼容的 Chat Completions、流式输出和工具调用。请确认地址属于你信任的服务商，且与密钥匹配。默认模型是 `deepseek-v4.1-flash-1017`。在 `.env` 设置 `OPEN_AI_MODEL=qwen4-max` 即可切换模型，需确保当前服务商支持该模型。
+- **模型服务**需要支持 OpenAI 兼容的 Chat Completions、流式输出和工具调用。请确认地址属于你信任的服务商，且与密钥匹配。启动前必须设置 `OPEN_AI_MODEL`，请填写服务商支持的模型名。
 - **GitHub 令牌**在启动时就会用到。即使只想读本地文件，程序也会先连接 [GitHub MCP 服务](src/tools/mcp-client.ts) 并获取工具列表。连接或鉴权失败会阻止进入对话。客户端请求只读访问仓库、Issue 和 Pull Request，建议仅授予所需仓库的读取权限。
 - **网页搜索和抓取**使用 Keenable。如需配置该服务的密钥，在 `.env` 中另加一行 `KEENABLE_AI=你的密钥`。
 
@@ -149,6 +150,14 @@ Node.js 26 内置 SQLite 加载 `sqlite-vec` 扩展。不同模型的索引相�
 | `/plugin load supabase` | 重新注册三个工具，无需重启 |
 
 本课使用本地示例数据，模拟插入不会保存。无需填写 Supabase 密钥，同时设置 `SUPABASE_URL` 和 `SUPABASE_KEY` 时仅预览操作，不会连接真实数据库。加载和清理过程见[第 15 课笔记](docs/course/15-插件加载与卸载.md)。
+
+### 第十六课 · 用飞书通道给助手发消息
+
+在飞书自建应用中启用机器人，授予接收消息和发送消息的权限，使用长连接订阅 `im.message.receive_v1`。在本地 `.env` 中配置 `FEISHU_APP_ID` 和 `FEISHU_APP_SECRET`，运行 `pnpm start`。看到「长连接已建立」后，在飞书群里 @机器人提问，回复会发回原会话。
+
+在 Mini Agent 终端输入 `/channel` 或 `/channel list` 查看已登记的通道，输入 `/channel status` 查看当前连接状态。看到 `[feishu] 已连接` 后，可以直接在飞书里搜索机器人名称，打开单聊发送「你好」，确认能收到回复。飞书 SDK 主动建立长连接，无需在本机监听端口。
+
+只在可信范围内启用机器人，飞书用户可以调用和终端相同的工具，包括文件读写和 Shell。会话隔离的范围见[第 16 课笔记](docs/course/16-消息通道与飞书机器人.md)。
 
 ### 查看上下文和缓存费用
 

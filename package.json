@@ -22,6 +22,7 @@
   "packageManager": "pnpm@12.16.1",
   "dependencies": {
     "@ai-sdk/openai": "^4.0.108",
+    "@larksuiteoapi/node-sdk": "^1.78.0",
     "@modelcontextprotocol/client": "^2.6.0",
     "ai": "^7.0.162",
     "dotenv": "^18.0.9",

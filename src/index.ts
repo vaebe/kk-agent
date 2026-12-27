@@ -9,6 +9,9 @@ import { SkillLoader } from './skills/loader';
 import { createDispatcher } from './commands';
 import { createSkillCommands } from './commands/skill';
 import { createPluginCommands } from './commands/plugin';
+import { createChannelCommands } from './commands/channel';
+import { ChannelGateway } from './channels/gateway';
+import { FeishuChannel } from './channels/feishu';
 import { PluginManager } from './plugins/manager';
 import { supabasePlugin } from './plugins/supabase-plugin';
 import type { PluginDefinition } from './plugins/types';
@@ -75,6 +78,26 @@ const budget: BudgetState = { used: 0, limit: 500000 };
 
 // 从终端读取用户输入，并在终端显示提示。
 const rl = createInterface({ input: process.stdin, output: process.stdout })
+const inputPrompt = '\n你：';
+
+// 飞书可能在用户打字时才连上。先让出输入区，打印状态后再恢复原来的文字和光标。
+function printChannelStatus(message: string) {
+  if (rl.getPrompt() !== inputPrompt) {
+    console.log(message);
+    return;
+  }
+
+  const { rows } = rl.getCursorPos();
+  if (rl.terminal) {
+    process.stdout.moveCursor(0, -rows);
+    process.stdout.cursorTo(0);
+    process.stdout.clearScreenDown();
+  }
+  console.log('\n' + message);
+  // prompt(true) 会从当前光标向上重绘输入区，先给换行和长输入留出位置。
+  if (rl.terminal) process.stdout.write('\n'.repeat(rows));
+  rl.prompt(true);
+}
 
 // --continue 会读取默认会话。普通启动从空历史开始，后续消息仍追加到同一个文件。
 const isContinue = process.argv.includes('--continue');
@@ -121,30 +144,47 @@ function showContext() {
   console.log(renderContextView(snapshot));
 }
 
+// 通道和终端使用同一套工具和提示词。会话编号、消息条数来自当前发消息的人。
+const gateway = new ChannelGateway({
+  model, registry, budget, tracker,
+  windowSize: tokenTracker.windowSize,
+  buildSystem: (sessionId, sessionMessageCount) => builder.build({
+    ...makePromptCtx(), sessionId, sessionMessageCount,
+  }),
+});
+gateway.register(new FeishuChannel({
+  appId: process.env.FEISHU_APP_ID || '',
+  appSecret: process.env.FEISHU_APP_SECRET || '',
+  onReady: () => printChannelStatus('[feishu] 长连接已建立'),
+}));
+await gateway.startAll();
+
 // 普通提问、/dream 和技能快捷命令共用会话存档、上下文保护、预算和费用统计。
 async function runTurn(prompt: string) {
   // 先保存输入，即使模型调用中断，也能从文件中恢复这条消息。
   conversation.append([{ role: 'user', content: prompt }]);
   // 本轮工具写入的记忆会在下一轮重新组装提示词时出现在索引里。
   const system = builder.build(makePromptCtx());
-  await agentLoop(model, registry, conversation, system, budget, tracker);
+  await gateway.runInOrder(() => agentLoop(model, registry, conversation, system, budget, tracker));
 }
 
 const handleCommand = createDispatcher(
   { kb, tracker, memoryStore, showContext, runTurn },
   [
+    ...createChannelCommands(gateway),
     ...createPluginCommands(pluginManager, availablePlugins),
     ...createSkillCommands(skillLoader, activeSkills),
   ],
 );
 
 async function ask() {
-  rl.question('\n你：', async (input) => {
+  rl.question(inputPrompt, async (input) => {
     // 去除输入首尾的空白。
     const trimmed = input.trim()
     // 输入为空或输入 exit 时退出。
     if (!trimmed || trimmed === 'exit') {
       console.log('Bye!');
+      await gateway.stopAll();
       await pluginManager.unloadAll();
       rl.close();
       return;
@@ -165,6 +205,7 @@ console.log('/rag 查看知识库  /ingest 文件路径 导入文档');
 console.log('/memory 查看记忆  /memory search 关键词 搜索记忆');
 console.log('/lint 本地检查记忆  /dream 让模型整理记忆（可能更新或删除）');
 console.log('/plugin 查看插件  /plugin load <名称> 加载  /plugin unload <名称> 卸载');
+console.log('/channel 查看已注册的消息通道  /channel status 查看连接状态');
 console.log('/skill 查看技能  /skill load <名称> 激活  /skill unload <名称> 卸载');
 for (const skill of loadedSkills) console.log(`  /${skill.name} — ${skill.description}`);
 console.log('/context 上下文占用  /usage 用量与费用  /cache off|on 模拟关闭或开启缓存优惠');
