@@ -18,5 +18,5 @@ export interface PluginDefinition {
   description: string;
   config?: PluginConfig;
   activate(api: PluginApi): void | Promise<void>;
-  destroy?(): void | Promise<void>;
+  destroy?(log: PluginApi['log']): void | Promise<void>;
 }

@@ -32,14 +32,14 @@ export class PromptBuilder {
   }
 
   // 调试时会重新执行每个 Pipe，因此 Pipe 应避免修改上下文或产生其他副作用。
-  debug(ctx: PromptContext): void {
-    console.log('\n=== Prompt Pipe Debug ===');
+  debug(ctx: PromptContext): string {
+    const lines = ['=== Prompt Pipe Debug ==='];
     for (const { name, fn } of this.pipes) {
       const result = fn(ctx);
       const status = result !== null ? `[ON] ${result.length} chars` : '[OFF]';
-      console.log(`  ${name}: ${status}`);
+      lines.push(`  ${name}: ${status}`);
     }
-    console.log('========================\n');
+    return lines.join('\n');
   }
 }
 

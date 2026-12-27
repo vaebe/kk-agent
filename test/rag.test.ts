@@ -10,7 +10,7 @@ import { createKnowledgeBase } from '../src/rag/knowledge-base';
 import { ragContext } from '../src/context/prompt-pipes';
 import { createRagTools } from '../src/tools/rag-tools';
 import { ToolRegistry } from '../src/tools/registry';
-import { createDispatcher } from '../src/commands';
+import { createCommands } from '../src/commands';
 import { MemoryStore } from '../src/memory/store';
 import { UsageTracker } from '../src/usage/tracker';
 
@@ -30,11 +30,13 @@ test('优先按段落拆分，长句不丢字也不拆开 emoji', () => {
   const chunks = chunkDocument('开头\r\n\r\n' + long);
   assert.equal(chunks[0], '开头');
   assert.equal(chunks.slice(1).join(''), long);
-  assert.ok(chunks.every(chunk => chunk.length <= 1024 && Buffer.from(chunk).toString() === chunk));
+  assert.ok(
+    chunks.every((chunk) => chunk.length <= 1024 && Buffer.from(chunk).toString() === chunk),
+  );
   assert.deepEqual(chunkDocument('   '), []);
 });
 
-test('SQLite 中英文混合检索，重复内容只展示一次，提示词不含正文', async t => {
+test('SQLite 中英文混合检索，重复内容只展示一次，提示词不含正文', async (t) => {
   const { kb, write } = setup(t);
   const pipe = ragContext(kb);
   assert.equal(pipe(), null);
@@ -57,7 +59,7 @@ test('SQLite 中英文混合检索，重复内容只展示一次，提示词不�
   await assert.rejects(kb.search('关键词', -1));
 });
 
-test('覆盖导入时移除旧片段，重启保留手动导入，删除 docs 后同步清理', async t => {
+test('覆盖导入时移除旧片段，重启保留手动导入，删除 docs 后同步清理', async (t) => {
   const { kb, root, write } = setup(t);
   write('docs/a.md', '原文'.repeat(1024) + '\n\n旧版附录');
   write('manual.txt', '网络配置');
@@ -93,17 +95,25 @@ test('三张表写入中途异常时回滚，原文、向量和关键词仍能�
   }
 });
 
-test('终端和模型共用一个知识库，路径保留空格，拒绝越界和非文本文件', async t => {
+test('终端和模型共用一个知识库，路径保留空格，拒绝越界和非文本文件', async (t) => {
   const { kb, root, write } = setup(t);
   const registry = new ToolRegistry();
   registry.register(...createRagTools(kb));
   const tools = registry.toAISDKFormat();
-  const handle = createDispatcher({ kb, memoryStore: new MemoryStore(root), tracker: new UsageTracker(), showContext() {} });
+  const commands = createCommands({
+    kb,
+    memoryStore: new MemoryStore(root),
+    tracker: new UsageTracker(),
+    showContext() {},
+  });
   t.mock.method(console, 'log', () => {});
   assert.match(await tools.rag_search.execute({ query: 'abc' }), /为空/);
   write('My Notes.txt', 'SQLite project');
-  assert.ok(await handle('ingest My Notes.txt'));
-  assert.ok(await handle('/rag'));
+  assert.equal(await commands.dispatch('ingest My Notes.txt'), 'handled');
+  write('Quoted File.md', 'quoted example');
+  assert.equal(await commands.dispatch('/ingest "Quoted File.md"'), 'handled');
+  assert.ok(kb.status().sources.includes('Quoted File.md'));
+  assert.equal(await commands.dispatch('/rag'), 'handled');
   assert.match(await tools.rag_search.execute({ query: 'sqlite' }), /My Notes.txt #1/);
   assert.match(await tools.rag_ingest.execute({ path: 'My Notes.txt' }), /跳过/);
   write('config.bin', 'abc');
@@ -112,20 +122,26 @@ test('终端和模型共用一个知识库，路径保留空格，拒绝越界�
   await assert.rejects(kb.ingest('link.md'));
 });
 
-test('百炼适配器分批请求、还原响应顺序并缓存重复文本，切换模式隔离索引', async t => {
+test('百炼适配器分批请求、还原响应顺序并缓存重复文本，切换模式隔离索引', async (t) => {
   const { root, kb, write } = setup(t);
   const calls: number[] = [];
   t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
     const { input, dimensions } = JSON.parse(String(init.body));
     assert.equal(dimensions, DIMS);
     calls.push(input.length);
-    return Response.json({ data: input.map((s: string, index: number) =>
-      ({ index, embedding: Array(DIMS).fill(Number(s) || 1) })).reverse() });
+    return Response.json({
+      data: input
+        .map((s: string, index: number) => ({ index, embedding: Array(DIMS).fill(Number(s) || 1) }))
+        .reverse(),
+    });
   });
   const embed = createEmbedder({ provider: 'dashscope', apiKey: 'offline' });
   const texts = Array.from({ length: 12 }, (_, i) => String(i + 1));
   const vectors = await embed([...texts, '1']);
-  assert.deepEqual(vectors.map(v => v[0]), [...texts.map(Number), 1]);
+  assert.deepEqual(
+    vectors.map((v) => v[0]),
+    [...texts.map(Number), 1],
+  );
   await embed(texts);
   assert.deepEqual(calls, [10, 2]);
   write('demo.md', '汽车');
@@ -143,13 +159,16 @@ test('百炼适配器分批请求、还原响应顺序并缓存重复文本，�
 test('默认使用 Ollama，显式选择优先于百炼密钥，配置错误直接提示', () => {
   assert.equal(embeddingConfig({}).provider, 'ollama');
   assert.equal(embeddingConfig({ DASHSCOPE_API_KEY: 'offline' }).provider, 'dashscope');
-  assert.deepEqual(embeddingConfig({ EMBEDDING_PROVIDER: 'ollama', DASHSCOPE_API_KEY: 'offline' }), { provider: 'ollama' });
+  assert.deepEqual(
+    embeddingConfig({ EMBEDDING_PROVIDER: 'ollama', DASHSCOPE_API_KEY: 'offline' }),
+    { provider: 'ollama' },
+  );
   assert.equal(embeddingConfig({ EMBEDDING_PROVIDER: 'local' }).provider, 'local');
   assert.throws(() => embeddingConfig({ EMBEDDING_PROVIDER: 'dashscope' }), /DASHSCOPE_API_KEY/);
   assert.throws(() => embeddingConfig({ EMBEDDING_PROVIDER: 'typo' }), /EMBEDDING_PROVIDER/);
 });
 
-test('Ollama 批量向量保持顺序，独立索引允许零关键词的语义命中', async t => {
+test('Ollama 批量向量保持顺序，独立索引允许零关键词的语义命中', async (t) => {
   const { root, kb, write } = setup(t);
   const requests: string[][] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
@@ -158,14 +177,19 @@ test('Ollama 批量向量保持顺序，独立索引允许零关键词的语义�
     assert.equal(model, 'qwen3-embedding:4b');
     assert.equal(dimensions, 128);
     requests.push(input);
-    return Response.json({ embeddings: input.map((s: string) => Array(DIMS).fill(s === '蛋糕' ? -1 : 1)) });
+    return Response.json({
+      embeddings: input.map((s: string) => Array(DIMS).fill(s === '蛋糕' ? -1 : 1)),
+    });
   });
   write('cars.md', '汽车维修');
   await kb.ingest('cars.md');
   const config = embeddingConfig({});
   const embed = createEmbedder(config);
   const vectors = await embed(['汽车维修', '蛋糕', '汽车维修']);
-  assert.deepEqual(vectors.map(v => v[0]), [1, -1, 1]);
+  assert.deepEqual(
+    vectors.map((v) => v[0]),
+    [1, -1, 1],
+  );
   await embed(['蛋糕']);
   assert.deepEqual(requests, [['汽车维修', '蛋糕']]);
   const ollama = createKnowledgeBase(root, config);
@@ -181,7 +205,7 @@ test('Ollama 批量向量保持顺序，独立索引允许零关键词的语义�
   }
 });
 
-test('Ollama 返回错误维度或服务断开时不覆盖旧文档，也不切换到云端', async t => {
+test('Ollama 返回错误维度或服务断开时不覆盖旧文档，也不切换到云端', async (t) => {
   const { root, write } = setup(t);
   let calls = 0;
   t.mock.method(globalThis, 'fetch', async (url: string) => {

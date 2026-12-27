@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync, mkdirSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
-import type { ToolDefinition } from './registry'
+import type { ToolDefinition } from './registry';
 
 export const readFileTool: ToolDefinition = {
   name: 'read_file',
@@ -61,20 +61,23 @@ export const listDirectoryTool: ToolDefinition = {
   execute: async ({ path = '.' }: { path?: string }) => {
     const resolved = resolve(path);
     if (!existsSync(resolved)) return `目录不存在: ${path}`;
-    return readdirSync(resolved).map(name => {
-      try {
-        const stat = statSync(join(resolved, name));
-        return `${stat.isDirectory() ? '[DIR]' : '[FILE]'} ${name}`;
-      } catch {
-        return `[?] ${name}`;
-      }
-    }).join('\n');
+    return readdirSync(resolved)
+      .map((name) => {
+        try {
+          const stat = statSync(join(resolved, name));
+          return `${stat.isDirectory() ? '[DIR]' : '[FILE]'} ${name}`;
+        } catch {
+          return `[?] ${name}`;
+        }
+      })
+      .join('\n');
   },
 };
 
 export const editFileTool: ToolDefinition = {
   name: 'edit_file',
-  description: '精确替换文件中的指定内容。用 old_string 定位要替换的文本，用 new_string 替换它。不是全量覆写——只改你指定的部分',
+  description:
+    '精确替换文件中的指定内容。用 old_string 定位要替换的文本，用 new_string 替换它。不是全量覆写——只改你指定的部分',
   parameters: {
     type: 'object',
     properties: {
@@ -87,7 +90,15 @@ export const editFileTool: ToolDefinition = {
   },
   isConcurrencySafe: false,
   isReadOnly: false,
-  execute: async ({ path, old_string, new_string }: { path: string; old_string: string; new_string: string }) => {
+  execute: async ({
+    path,
+    old_string,
+    new_string,
+  }: {
+    path: string;
+    old_string: string;
+    new_string: string;
+  }) => {
     const resolved = resolve(path);
     if (!existsSync(resolved)) return `文件不存在: ${path}`;
 

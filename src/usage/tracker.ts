@@ -1,3 +1,4 @@
+import { consoleLog, type Log } from '../log';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { LanguageModelUsage } from 'ai';
@@ -19,11 +20,11 @@ interface ModelPricing {
 // 每百万 token 的美元参考价。DeepSeek 固定用峰时价，其他模型按阿里云百炼国际区估算。
 // 缓存写入按普通输入价估算，具体报价来源见 README。
 export const PRICE_TABLE: Record<string, ModelPricing> = {
-  'qwen4-max': { input: 1.50, cacheWrite: 1.50, cacheRead: 0.075, output: 4.50 },
-  'glm-5.4': { input: 1.40, cacheWrite: 1.40, cacheRead: 0.28, output: 4.40 },
-  'kimi-k3.1-pro': { input: 2.00, cacheWrite: 2.00, cacheRead: 0.20, output: 10.00 },
-  'deepseek-v4.1-flash-1214': { input: 0.30, cacheWrite: 0.30, cacheRead: 0.006, output: 1.20 },
-  'deepseek-v4.1-flash-1017': { input: 0.30, cacheWrite: 0.30, cacheRead: 0.006, output: 1.20 },
+  'qwen4-max': { input: 1.5, cacheWrite: 1.5, cacheRead: 0.075, output: 4.5 },
+  'glm-5.4': { input: 1.4, cacheWrite: 1.4, cacheRead: 0.28, output: 4.4 },
+  'kimi-k3.1-pro': { input: 2.0, cacheWrite: 2.0, cacheRead: 0.2, output: 10.0 },
+  'deepseek-v4.1-flash-1214': { input: 0.3, cacheWrite: 0.3, cacheRead: 0.006, output: 1.2 },
+  'deepseek-v4.1-flash-1017': { input: 0.3, cacheWrite: 0.3, cacheRead: 0.006, output: 1.2 },
 };
 
 // 部分兼容接口只在原始响应中返回 DeepSeek 的命中数，OpenAI 适配器会过滤掉这个字段。
@@ -40,7 +41,8 @@ export function normalizeUsage(usage: LanguageModelUsage, rawHit?: number): Step
   const details = usage.inputTokenDetails;
   const cacheReadTokens = rawHit ?? details.cacheReadTokens ?? 0;
   const cacheWriteTokens = details.cacheWriteTokens ?? 0;
-  const total = usage.inputTokens ?? (details.noCacheTokens ?? 0) + cacheReadTokens + cacheWriteTokens;
+  const total =
+    usage.inputTokens ?? (details.noCacheTokens ?? 0) + cacheReadTokens + cacheWriteTokens;
   return {
     inputTokens: Math.max(0, total - cacheReadTokens - cacheWriteTokens),
     cacheReadTokens,
@@ -52,8 +54,13 @@ export function normalizeUsage(usage: LanguageModelUsage, rawHit?: number): Step
 export function computeCost(model: string, usage: StepUsage): number | null {
   const price = PRICE_TABLE[model];
   if (!price) return null;
-  return (usage.inputTokens * price.input + usage.cacheReadTokens * price.cacheRead
-    + usage.cacheWriteTokens * price.cacheWrite + usage.outputTokens * price.output) / 1_000_000;
+  return (
+    (usage.inputTokens * price.input +
+      usage.cacheReadTokens * price.cacheRead +
+      usage.cacheWriteTokens * price.cacheWrite +
+      usage.outputTokens * price.output) /
+    1_000_000
+  );
 }
 
 interface StepRecord extends StepUsage {
@@ -68,16 +75,28 @@ export class UsageTracker {
   private steps: StepRecord[] = [];
   cacheEnabled = true;
 
-  constructor(private logPath?: string) {}
+  constructor(
+    private logPath?: string,
+    private readonly log: Log = consoleLog,
+  ) {}
 
   record(model: string, usage: StepUsage): StepRecord {
     // 同一份输入按全价算一次，作为对照。关掉模拟时仍保留服务端实际报告的命中数。
     const baselineCost = computeCost(model, {
       inputTokens: usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens,
-      cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: usage.outputTokens,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: usage.outputTokens,
     });
     const cost = this.cacheEnabled ? computeCost(model, usage) : baselineCost;
-    const step = { ts: Date.now(), model, ...usage, cost, baselineCost, cacheEnabled: this.cacheEnabled };
+    const step = {
+      ts: Date.now(),
+      model,
+      ...usage,
+      cost,
+      baselineCost,
+      cacheEnabled: this.cacheEnabled,
+    };
     this.steps.push(step);
 
     if (this.logPath) {
@@ -86,14 +105,19 @@ export class UsageTracker {
         appendFileSync(this.logPath, JSON.stringify(step) + '\n');
       } catch (error) {
         // 日志失败不能导致模型或已完成的工具被重试。
-        console.warn('[usage] 用量日志写入失败', error);
+        this.log('[usage] 用量日志写入失败', error);
       }
     }
     return step;
   }
 
   totals() {
-    const totals: StepUsage = { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0 };
+    const totals: StepUsage = {
+      inputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+    };
     let cost = 0;
     let baselineCost = 0;
     let priced = true;
@@ -110,8 +134,11 @@ export class UsageTracker {
     }
     const input = totals.inputTokens + totals.cacheReadTokens + totals.cacheWriteTokens;
     return {
-      ...totals, steps: this.steps.length, hitRate: input ? totals.cacheReadTokens / input : 0,
-      cost: priced ? cost : null, baselineCost: priced ? baselineCost : null,
+      ...totals,
+      steps: this.steps.length,
+      hitRate: input ? totals.cacheReadTokens / input : 0,
+      cost: priced ? cost : null,
+      baselineCost: priced ? baselineCost : null,
       savedCost: priced ? baselineCost - cost : null,
     };
   }

@@ -1,3 +1,4 @@
+import { consoleLog, type Log } from '../log';
 import type { LanguageModel } from 'ai';
 import { agentLoop, type BudgetState } from '../agent/loop';
 import { Conversation } from '../context/conversation';
@@ -7,6 +8,7 @@ import type { UsageTracker } from '../usage/tracker';
 import type { ChannelDefinition, IncomingMessage } from './types';
 
 interface GatewayOptions {
+  log?: Log;
   model: LanguageModel;
   registry: ToolRegistry;
   buildSystem: (sessionId: string, messageCount: number) => string;
@@ -19,11 +21,15 @@ export class ChannelGateway {
   private channels = new Map<string, ChannelDefinition>();
   private sessions = new Map<string, Conversation>();
 
-  constructor(private readonly options: GatewayOptions) {}
+  private readonly log: Log;
+
+  constructor(private readonly options: GatewayOptions) {
+    this.log = options.log ?? consoleLog;
+  }
 
   register(channel: ChannelDefinition) {
     this.channels.set(channel.name, channel);
-    channel.onMessage?.(msg => this.runInOrder(() => this.handleIncoming(channel, msg)));
+    channel.onMessage?.((msg) => this.runInOrder(() => this.handleIncoming(channel, msg)));
   }
 
   // 终端和飞书共用一个 Agent。上一轮还没结束就开始下一轮，会重置循环检测的记录。
@@ -37,14 +43,17 @@ export class ChannelGateway {
   }
 
   private async handleIncoming(channel: ChannelDefinition, msg: IncomingMessage) {
-    console.log(`\n[${channel.name}] ${msg.senderName}: ${msg.text}`);
+    this.log(`\n[${channel.name}] ${msg.senderName}: ${msg.text}`);
 
     // 同一个通道里，每位发送者都有自己的对话。
     const sessionKey = `${channel.name}:${msg.senderId}`;
     let conversation = this.sessions.get(sessionKey);
     if (!conversation) {
       // 本课的通道历史只留在内存里，不写入终端的 .sessions/default.jsonl。
-      conversation = new Conversation({ appendAll() {} }, new TokenTracker(this.options.windowSize));
+      conversation = new Conversation(
+        { appendAll() {} },
+        new TokenTracker(this.options.windowSize),
+      );
       this.sessions.set(sessionKey, conversation);
     }
 
@@ -56,9 +65,13 @@ export class ChannelGateway {
     // 模型的最后一条回复可能是字符串，也可能包含推理、工具调用和正文。只回传正文。
     const last = conversation.history.at(-1);
     if (last?.role !== 'assistant') return;
-    const text = typeof last.content === 'string'
-      ? last.content
-      : last.content.filter(part => part.type === 'text').map(part => part.text).join('');
+    const text =
+      typeof last.content === 'string'
+        ? last.content
+        : last.content
+            .filter((part) => part.type === 'text')
+            .map((part) => part.text)
+            .join('');
     if (!text.trim()) return;
 
     await channel.send({
@@ -66,7 +79,7 @@ export class ChannelGateway {
       recipientId: msg.senderId,
       text,
     });
-    console.log(`[${channel.name}] → ${text.slice(0, 80)}${text.length > 80 ? '…' : ''}`);
+    this.log(`[${channel.name}] → ${text.slice(0, 80)}${text.length > 80 ? '…' : ''}`);
   }
 
   list() {
@@ -81,16 +94,24 @@ export class ChannelGateway {
     for (const channel of this.channels.values()) {
       try {
         await channel.start();
-        console.log(`[gateway] ${channel.name} ${channel.getStatus?.() ?? '已启动'}`);
       } catch (error) {
         // 一个通道启动失败，仍可继续使用终端。
-        console.error(`[gateway] ${channel.name} 启动失败`, error instanceof Error ? error.message : error);
+        this.log(
+          `[gateway] ${channel.name} 启动失败`,
+          error instanceof Error ? error.message : error,
+        );
       }
     }
   }
 
   async stopAll() {
-    for (const channel of this.channels.values()) await channel.stop();
+    for (const channel of this.channels.values()) {
+      try {
+        await channel.stop();
+      } catch (error) {
+        this.log(`[gateway] ${channel.name} 停止失败`, error);
+      }
+    }
     await this.pending;
   }
 }

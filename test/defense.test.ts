@@ -11,13 +11,14 @@ function result(id: string, value: string, type: 'text' | 'error-text' = 'text')
 function outputs(messages: ModelMessage[]) {
   const first = messages[0];
   assert.equal(first.role, 'tool');
-  return first.content.filter(part => part.type === 'tool-result').map(part => part.output);
+  return first.content.filter((part) => part.type === 'tool-result').map((part) => part.output);
 }
 
 test('单条限制包含省略提示，工具执行和历史恢复都保留首尾', () => {
   const value = 'HEAD' + 'a'.repeat(5000) + 'TAIL';
   const { messages } = truncateToolResults([{ role: 'tool', content: [result('a', value)] }], {
-    maxSingleResult: 100, contextBudgetChars: 1000,
+    maxSingleResult: 100,
+    contextBudgetChars: 1000,
   });
   const [output] = outputs(messages);
   assert.equal(output.type, 'text');
@@ -46,7 +47,12 @@ test('预算清理按结果从旧到新，保留错误，计入工具入参及�
   const old = result('old', 'a'.repeat(100));
   const recent = result('recent', 'b'.repeat(100));
   const messages: ModelMessage[] = [
-    { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'old', toolName: 'read_file', input: 'x'.repeat(100) }] },
+    {
+      role: 'assistant',
+      content: [
+        { type: 'tool-call', toolCallId: 'old', toolName: 'read_file', input: 'x'.repeat(100) },
+      ],
+    },
     { role: 'tool', content: [error, old, recent] },
   ];
   const limited = truncateToolResults(messages, { maxSingleResult: 1000, contextBudgetChars: 350 });

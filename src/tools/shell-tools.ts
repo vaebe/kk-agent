@@ -1,5 +1,8 @@
-import { execSync } from 'node:child_process';
-import type { ToolDefinition } from './registry'
+import { exec } from 'node:child_process';
+import { promisify } from 'node:util';
+import type { ToolDefinition } from './registry';
+
+const runShell = promisify(exec);
 
 export const bashTool: ToolDefinition = {
   name: 'bash',
@@ -15,25 +18,16 @@ export const bashTool: ToolDefinition = {
   isConcurrencySafe: false,
   isReadOnly: false,
   maxResultChars: 3000,
-  execute: async ({ command }: { command: string }) => {
+  // 异步等待子进程，执行期间终端还能处理按键。
+  execute: async ({ command }: { command: string }, signal) => {
     try {
-      execSync('echo test', { stdio: 'ignore' });
-    } catch {
-      return `[bash 不可用] 当前 Sandbox 不支持 shell 命令。本地终端运行 pnpm start 可使用 bash 工具。`;
-    }
-
-    try {
-      const output = execSync(command, {
-        encoding: 'utf-8',
-        timeout: 10000,
-        maxBuffer: 1024 * 1024,
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
-      return output || '(命令执行成功，无输出)';
+      const task = runShell(command, { signal, timeout: 10000, maxBuffer: 1024 * 1024 });
+      task.child.stdin?.end();
+      const { stdout } = await task;
+      return stdout || '(命令执行成功，无输出)';
     } catch (err: any) {
-      const stderr = err.stderr || '';
-      const stdout = err.stdout || '';
-      return `命令执行失败 (exit ${err.status || 1}):\n${stderr || stdout || err.message}`;
+      signal?.throwIfAborted();
+      return `命令执行失败 (exit ${err.code || 1}):\n${err.stderr || err.stdout || err.message}`;
     }
   },
 };

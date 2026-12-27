@@ -31,7 +31,3 @@ export function calculateDelay(attempt: number, baseMs = 500, maxMs = 30000): nu
   const jittered = capped + (Math.random() * 2 - 1) * jitterRange;
   return Math.max(0, Math.round(jittered));
 }
-
-export function sleep(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}

@@ -44,7 +44,7 @@ export class SessionStore {
   }
 
   load(): ModelMessage[] {
-    return this.loadEntries().map(entry => entry.message);
+    return this.loadEntries().map((entry) => entry.message);
   }
 
   // 恢复时沿用写入时间，避免重启后让过期工具结果重新变新。

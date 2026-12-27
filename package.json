@@ -4,6 +4,8 @@
   "description": "mini-agent",
   "type": "module",
   "scripts": {
+    "format": "prettier --write src test app/index.html",
+    "format:check": "prettier --check src test app/index.html",
     "test": "node --import tsx --test test/*.test.ts",
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
@@ -22,6 +24,7 @@
   "packageManager": "pnpm@12.16.1",
   "dependencies": {
     "@ai-sdk/openai": "^4.0.108",
+    "@earendil-works/pi-tui": "^1.12.0",
     "@larksuiteoapi/node-sdk": "^1.78.0",
     "@modelcontextprotocol/client": "^2.6.0",
     "ai": "^7.0.162",
@@ -32,6 +35,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "prettier": "3.10.3",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

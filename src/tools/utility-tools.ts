@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve, extname } from 'node:path';
 import { createServer, type Server } from 'node:http';
-import type { ToolDefinition } from './registry'
+import type { ToolDefinition } from './registry';
 
 export const weatherTool: ToolDefinition = {
   name: 'get_weather',
@@ -18,12 +18,12 @@ export const weatherTool: ToolDefinition = {
   isReadOnly: true,
   execute: async ({ city }: { city: string }) => {
     const data: Record<string, string> = {
-      '北京': '晴，15-25°C，东南风 2 级',
-      '上海': '多云，18-22°C，西南风 3 级',
-      '深圳': '阵雨，22-28°C，南风 2 级',
-      '广州': '多云转晴，20-28°C，东风 3 级',
-      '杭州': '晴，14-24°C，北风 2 级',
-      '成都': '阴，16-22°C，微风',
+      北京: '晴，15-25°C，东南风 2 级',
+      上海: '多云，18-22°C，西南风 3 级',
+      深圳: '阵雨，22-28°C，南风 2 级',
+      广州: '多云转晴，20-28°C，东风 3 级',
+      杭州: '晴，14-24°C，北风 2 级',
+      成都: '阴，16-22°C，微风',
     };
     return data[city] || `${city}：暂无数据`;
   },
@@ -55,6 +55,11 @@ export const calculatorTool: ToolDefinition = {
 // ── Vibe Coding 配套：起一个静态服务器把 app/ 暴露到 localhost ──
 let previewServer: Server | null = null;
 
+export function stopPreview() {
+  previewServer?.close();
+  previewServer = null;
+}
+
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -71,7 +76,8 @@ const MIME: Record<string, string> = {
 
 export const startPreviewTool: ToolDefinition = {
   name: 'start_preview',
-  description: '启动 app/ 目录的预览服务器，让浏览器能访问生成的网页应用。生成应用文件后必须立即调用此工具',
+  description:
+    '启动 app/ 目录的预览服务器，让浏览器能访问生成的网页应用。生成应用文件后必须立即调用此工具',
   parameters: {
     type: 'object',
     properties: {
@@ -92,7 +98,11 @@ export const startPreviewTool: ToolDefinition = {
       const urlPath = (req.url?.split('?')[0] || '/').replace(/\/$/, '/index.html');
       const filePath = join(root, urlPath === '/' ? '/index.html' : urlPath);
       try {
-        if (!filePath.startsWith(root)) { res.writeHead(403); res.end('Forbidden'); return; }
+        if (!filePath.startsWith(root)) {
+          res.writeHead(403);
+          res.end('Forbidden');
+          return;
+        }
         const content = readFileSync(filePath);
         res.writeHead(200, {
           'Content-Type': MIME[extname(filePath).toLowerCase()] || 'application/octet-stream',
@@ -112,7 +122,9 @@ export const startPreviewTool: ToolDefinition = {
         else reject(err);
       });
       previewServer!.listen(port, () => {
-        resolve(`✓ 预览服务器已启动 → http://localhost:${port}（点击 Sandbox 的 Preview 标签查看）`);
+        resolve(
+          `✓ 预览服务器已启动 → http://localhost:${port}（点击 Sandbox 的 Preview 标签查看）`,
+        );
       });
     });
   },

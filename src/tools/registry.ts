@@ -9,9 +9,9 @@ export interface ToolDefinition {
   isConcurrencySafe?: boolean;
   isReadOnly?: boolean;
   maxResultChars?: number;
-  shouldDefer?: boolean;    // 是否延迟加载
-  searchHint?: string;      // 搜索提示词，帮助 ToolSearch 匹配
-  execute: (input: any) => Promise<unknown>;
+  shouldDefer?: boolean; // 是否延迟加载
+  searchHint?: string; // 搜索提示词，帮助 ToolSearch 匹配
+  execute: (input: any, signal?: AbortSignal) => Promise<unknown>;
 }
 
 const DEFAULT_MAX_RESULT_CHARS = 3000;
@@ -41,7 +41,7 @@ export class ToolRegistry {
   async registerMCPServer(
     serverName: string,
     client: Client,
-    transport: Transport
+    transport: Transport,
   ): Promise<string[]> {
     await client.connect(transport);
     this.mcpClients.push(client);
@@ -66,8 +66,8 @@ export class ToolRegistry {
         maxResultChars: 3000,
         shouldDefer: true,
         searchHint: `${serverName} ${tool.name} ${tool.description}`,
-        execute: async (input: any) => {
-          return toolClient.callTool({ name: originalName, arguments: input },);
+        execute: async (input: any, signal) => {
+          return toolClient.callTool({ name: originalName, arguments: input }, { signal });
         },
       });
 
@@ -93,7 +93,7 @@ export class ToolRegistry {
   }
 
   getActiveTools(): ToolDefinition[] {
-    return this.getAll().filter(tool => {
+    return this.getAll().filter((tool) => {
       if (tool.shouldDefer && !this.discoveredTools.has(tool.name)) {
         return false;
       }
@@ -103,17 +103,23 @@ export class ToolRegistry {
 
   // /context 和请求前的估算使用同一份工具描述。
   describeActiveTools(): string {
-    return JSON.stringify(this.getActiveTools().map(({ name, description, parameters }) => ({ name, description, parameters })));
+    return JSON.stringify(
+      this.getActiveTools().map(({ name, description, parameters }) => ({
+        name,
+        description,
+        parameters,
+      })),
+    );
   }
 
   getDeferredToolSummary(): string {
-    const deferred = this.getAll().filter(tool => {
+    const deferred = this.getAll().filter((tool) => {
       return tool.shouldDefer && !this.discoveredTools.has(tool.name);
     });
 
     if (deferred.length === 0) return '';
 
-    const lines = deferred.map(t => {
+    const lines = deferred.map((t) => {
       const hint = t.searchHint ? ` — ${t.searchHint}` : '';
       return `  - ${t.name}${hint}`;
     });
@@ -127,7 +133,10 @@ export class ToolRegistry {
 
     // 支持逗号分隔的多个工具名，如 "mcp__github__list_issues,mcp__github__search_repositories"
     const names = q.includes(',')
-      ? q.split(',').map(n => n.trim()).filter(Boolean)
+      ? q
+          .split(',')
+          .map((n) => n.trim())
+          .filter(Boolean)
       : [q];
 
     for (const name of names) {
@@ -165,7 +174,7 @@ export class ToolRegistry {
 
   private async acquireConcurrent(): Promise<void> {
     while (this.exclusiveLock) {
-      await new Promise<void>(r => this.waitQueue.push(r));
+      await new Promise<void>((r) => this.waitQueue.push(r));
     }
     this.concurrentCount++;
   }
@@ -177,7 +186,7 @@ export class ToolRegistry {
 
   private async acquireExclusive(): Promise<void> {
     while (this.exclusiveLock || this.concurrentCount > 0) {
-      await new Promise<void>(r => this.waitQueue.push(r));
+      await new Promise<void>((r) => this.waitQueue.push(r));
     }
     this.exclusiveLock = true;
   }
@@ -192,7 +201,7 @@ export class ToolRegistry {
     for (const resolve of waiting) resolve();
   }
 
-  toAISDKFormat(): Record<string, any> {
+  toAISDKFormat(signal?: AbortSignal): Record<string, any> {
     const result: Record<string, any> = {};
     const activeTools = this.getActiveTools();
 
@@ -212,7 +221,8 @@ export class ToolRegistry {
             await registry.acquireExclusive();
           }
           try {
-            const raw = await executeFn(input);
+            signal?.throwIfAborted();
+            const raw = await executeFn(input, signal);
             const text = typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2);
             return truncateResult(text, maxChars);
           } finally {

@@ -1,4 +1,12 @@
-import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { bm25Search } from './search';
@@ -8,7 +16,7 @@ import { lintAll } from './validator';
 export const memoryTypes = ['user', 'feedback', 'project', 'reference'] as const;
 export interface MemoryEntry {
   // 用 [number] 取出上面数组中所有可能的元素类型，限制 type 只能填这四种值。
-  type: typeof memoryTypes[number];
+  type: (typeof memoryTypes)[number];
   name: string;
   // 一句话摘要，例如“讲解新概念时的偏好”。它会出现在每轮提示词的索引中。
   description: string;
@@ -27,7 +35,7 @@ const LIMIT = 4000;
 
 // 从磁盘读到的类型只是普通字符串。这个函数既检查实际值，也让 TypeScript 在检查通过后认出它的类型。
 function isType(value: string): value is MemoryEntry['type'] {
-  return memoryTypes.some(type => type === value);
+  return memoryTypes.some((type) => type === value);
 }
 
 function clip(text: string) {
@@ -48,7 +56,11 @@ function parse(raw: string, filename: string): MemoryEntry | null {
   const { name, type, description, lastWriteAt, lastReadAt } = fields;
   if (!name || !isType(type) || !lastWriteAt || !lastReadAt) return null;
   return {
-    name, type, description, filename, content: content.trim(),
+    name,
+    type,
+    description,
+    filename,
+    content: content.trim(),
     lastWriteAt: Number(lastWriteAt),
     lastReadAt: Number(lastReadAt),
   };
@@ -99,18 +111,21 @@ export class MemoryStore {
   }
 
   private writeEntry(entry: MemoryEntry) {
-    this.write(entry.filename, [
-      '---',
-      'name: ' + entry.name,
-      'description: ' + entry.description,
-      'type: ' + entry.type,
-      'lastWriteAt: ' + entry.lastWriteAt,
-      'lastReadAt: ' + entry.lastReadAt,
-      '---',
-      '',
-      entry.content,
-      '',
-    ].join('\n'));
+    this.write(
+      entry.filename,
+      [
+        '---',
+        'name: ' + entry.name,
+        'description: ' + entry.description,
+        'type: ' + entry.type,
+        'lastWriteAt: ' + entry.lastWriteAt,
+        'lastReadAt: ' + entry.lastReadAt,
+        '---',
+        '',
+        entry.content,
+        '',
+      ].join('\n'),
+    );
   }
 
   // Omit 表示保存时不用传文件名和时间，这三个值由 save 生成。
@@ -118,11 +133,16 @@ export class MemoryStore {
     const { type, content } = entry;
     const name = entry.name.trim();
     const description = entry.description.trim() || name;
-    if (!isType(type) || !name || !content.trim()) throw new Error('需要有效的 type、name 和 content');
+    if (!isType(type) || !name || !content.trim())
+      throw new Error('需要有效的 type、name 和 content');
     if (/[\r\n]/.test(name + description)) throw new Error('名称和描述各限一行');
     // 例如“Vue 组件”会变成 vue-组件。保留中文和数字，连续的空格或标点统一换成一个短横线。
-    const slug = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
-    if (!slug || Buffer.byteLength(slug) > 220) throw new Error('请使用较短且含文字或数字的记忆名称');
+    const slug = name
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, '-')
+      .replace(/^-|-$/g, '');
+    if (!slug || Buffer.byteLength(slug) > 220)
+      throw new Error('请使用较短且含文字或数字的记忆名称');
     const filename = `${type}_${slug}.md`;
     const path = this.path(filename);
     // “Vue 组件”和“Vue-组件”会生成同一个文件名。只有原名称也相同时才允许更新，避免覆盖另一条记忆。
@@ -132,7 +152,11 @@ export class MemoryStore {
     // 新写入或更新的记忆从现在开始计算保质期，避免刚修正的内容立刻被提醒过期。
     const now = Date.now();
     this.writeEntry({
-      name, type, description, content: content.trim(), filename,
+      name,
+      type,
+      description,
+      content: content.trim(),
+      filename,
       lastWriteAt: now,
       lastReadAt: now,
     });
@@ -183,7 +207,9 @@ export class MemoryStore {
     // 读正文也会改文件的 mtime。按实际写入时间排序，读一次不会让索引换位置。
     const entries = this.list().sort((a, b) => b.lastWriteAt - a.lastWriteAt);
     // 索引最多 200 行，标题占 1 行，剩下 199 行各放一条记忆。这里不会删除旧文件。
-    const lines = entries.slice(0, 199).map(e => `- [${e.name}](${e.filename}) — ${e.description}`);
+    const lines = entries
+      .slice(0, 199)
+      .map((e) => `- [${e.name}](${e.filename}) — ${e.description}`);
     this.write(INDEX, ['# Memory Index', ...lines].join('\n'));
   }
 
@@ -192,7 +218,10 @@ export class MemoryStore {
     const index = readFileSync(this.path(INDEX), 'utf8');
     // 索引过长时只发完整的行，避免模型拿到半截文件名。
     // 例如第 4000 个字符落在文件名中间，就退回到上一行的结尾，给截断提示留出空间。
-    const preview = index.length > LIMIT ? index.slice(0, index.lastIndexOf('\n', LIMIT - 8)) + '\n…[已截断]' : index;
+    const preview =
+      index.length > LIMIT
+        ? index.slice(0, index.lastIndexOf('\n', LIMIT - 8)) + '\n…[已截断]'
+        : index;
     return [
       '[跨会话记忆] 只用 memory 保存用户要求记住、仅在对话中明确提到的偏好、纠正反馈、项目决策或外部参考。',
       '不存推测、密钥、临时任务、调试过程或能从代码、Git 和文档查到的内容。只在用户要求时删除。',

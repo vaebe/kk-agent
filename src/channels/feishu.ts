@@ -1,9 +1,11 @@
+import { consoleLog, type Log } from '../log';
 import type { Client, WSClient } from '@larksuiteoapi/node-sdk';
 import type { ChannelDefinition, IncomingMessage, MessageHandler, OutgoingMessage } from './types';
 
 interface FeishuConfig {
   appId: string;
   appSecret: string;
+  log?: Log;
   onReady?: () => void;
 }
 
@@ -49,7 +51,11 @@ export class FeishuChannel implements ChannelDefinition {
   private wsClient?: WSClient;
   private larkClient?: Client;
 
-  constructor(private readonly config: FeishuConfig) { }
+  private readonly log: Log;
+
+  constructor(private readonly config: FeishuConfig) {
+    this.log = config.log ?? consoleLog;
+  }
 
   getStatus() {
     if (!this.config.appId || !this.config.appSecret) return '未配置';
@@ -58,8 +64,11 @@ export class FeishuChannel implements ChannelDefinition {
     // 启动后也可能断线，每次查询都读取 SDK 此刻的状态。
     const { state } = this.wsClient.getConnectionStatus();
     const labels = {
-      idle: '未连接', connecting: '连接中', connected: '已连接',
-      reconnecting: '重连中', failed: '连接失败',
+      idle: '未连接',
+      connecting: '连接中',
+      connected: '已连接',
+      reconnecting: '重连中',
+      failed: '连接失败',
     };
     return labels[state];
   }
@@ -73,27 +82,31 @@ export class FeishuChannel implements ChannelDefinition {
       const msg = parseFeishuMessage(event);
       if (msg) await this.messageHandler?.(msg);
     } catch (error) {
-      console.error('[feishu] 处理消息失败', error instanceof Error ? error.message : error);
+      this.log('[feishu] 处理消息失败', error instanceof Error ? error.message : error);
     }
   }
 
   async start() {
     const { appId, appSecret } = this.config;
-    if (!appId || !appSecret) {
-      console.log('[feishu] 缺少 FEISHU_APP_ID 或 FEISHU_APP_SECRET，未启动长连接');
-      return;
-    }
+    if (!appId || !appSecret) return;
 
     // WSClient 负责收事件，Client 负责把文字发回原来的群聊或私聊。
     const lark = await import('@larksuiteoapi/node-sdk');
-    this.larkClient = new lark.Client({ appId, appSecret });
-    const dispatcher = new lark.EventDispatcher({});
+    // SDK 也要走同一条输出路径，否则重连日志会覆盖正在编辑的文本。
+    const warn = (...args: unknown[]) => this.log('[feishu] ' + args.join(' '));
+    const logger = { warn, error: warn, info() {}, debug() {}, trace() {} };
+    this.larkClient = new lark.Client({ appId, appSecret, logger });
+    const dispatcher = new lark.EventDispatcher({ logger });
     dispatcher.register({
       // 先确认收到事件，让模型在后台继续处理，避免飞书等待整轮回答。
-      'im.message.receive_v1': event => { void this.receive(event); },
+      'im.message.receive_v1': (event) => {
+        void this.receive(event);
+      },
     });
     this.wsClient = new lark.WSClient({
-      appId, appSecret,
+      appId,
+      appSecret,
+      logger,
       loggerLevel: lark.LoggerLevel.warn,
       onReady: this.config.onReady,
     });

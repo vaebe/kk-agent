@@ -1,4 +1,4 @@
-import type { CommandHandler } from './index';
+import type { Command } from './types';
 
 // /dream 相当于帮用户发出下面这段话。接下来还是普通的 Agent Loop，
 // 由模型根据体检报告决定调用哪些 memory 操作。
@@ -13,11 +13,15 @@ const DREAM_PROMPT = [
   'read 和 delete 要传报告中的 filename。',
 ].join('\n');
 
-export const dreamCommands: CommandHandler = async (cmd, { runTurn }) => {
-  if (cmd !== 'dream') return false;
-  if (!runTurn) throw new Error('整理记忆需要连接聊天模型');
-  console.log('[dream] 开始整理记忆...');
-  await runTurn(DREAM_PROMPT);
-  console.log('[dream] 本轮整理结束');
-  return true;
+export const dreamCommand: Command = {
+  name: 'dream',
+  description: '调用模型整理记忆，可能修改或删除',
+  allowBare: true,
+  confirmCompletion: true,
+  async execute({ runTurn, log }) {
+    if (!runTurn) throw new Error('整理记忆需要连接聊天模型');
+    log('[dream] 开始整理记忆...');
+    await runTurn(DREAM_PROMPT);
+    log('[dream] 本轮整理结束');
+  },
 };

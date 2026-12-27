@@ -13,7 +13,8 @@ export function chunkDocument(text: string): string[] {
     if (!paragraph.trim()) continue;
     if (current.length + 2 + paragraph.length > TARGET) flush();
     if (current) current += '\n\n';
-    const sentences = paragraph.length > TARGET ? paragraph.split(/(?<=[。！？.!?\n])/) : [paragraph];
+    const sentences =
+      paragraph.length > TARGET ? paragraph.split(/(?<=[。！？.!?\n])/) : [paragraph];
     for (const sentence of sentences) {
       if (current.length + sentence.length > TARGET) flush();
       // 没有标点的长文本也要能分块。按完整字符遍历，避免拆开 emoji。

@@ -9,15 +9,15 @@ function summary(entry: MemoryEntry) {
 }
 
 export function formatMemories(entries: MemoryEntry[], reports?: ValidationReport[]) {
-  const warnings = new Set(reports?.map(r => r.entry.filename));
+  const warnings = new Set(reports?.map((r) => r.entry.filename));
   const title = `共 ${entries.length} 条记忆` + (reports ? `，${warnings.size} 条有警告` : '');
-  const lines = entries.map(e => (warnings.has(e.filename) ? '⚠️ ' : '') + summary(e));
+  const lines = entries.map((e) => (warnings.has(e.filename) ? '⚠️ ' : '') + summary(e));
   return [title, ...lines].join('\n');
 }
 
 export function formatSearch(hits: SearchHit[]) {
   if (!hits.length) return '没有找到相关记忆。';
-  const lines = hits.map(hit => `[score=${hit.score.toFixed(2)}] ${summary(hit.entry)}`);
+  const lines = hits.map((hit) => `[score=${hit.score.toFixed(2)}] ${summary(hit.entry)}`);
   return [`[BM25 搜索] 显示最相关的 ${hits.length} 条结果`, ...lines].join('\n');
 }
 
@@ -47,14 +47,19 @@ interface MemoryArgs extends Partial<MemoryEntry> {
 export function createMemoryTool(store: MemoryStore): ToolDefinition {
   return {
     name: 'memory',
-    description: '管理跨会话记忆。save 保存或更新同类型同名记忆，list 列出记忆，search 按相关度搜索，read 读取正文，delete 删除指定记忆，lint 检查全库并返回问题和内容预览。',
+    description:
+      '管理跨会话记忆。save 保存或更新同类型同名记忆，list 列出记忆，search 按相关度搜索，read 读取正文，delete 删除指定记忆，lint 检查全库并返回问题和内容预览。',
     // 这份参数说明会发给模型，告诉它怎么调用工具。每种操作特有的必填项在 execute 里检查。
     parameters: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['save', 'list', 'search', 'read', 'delete', 'lint'] },
         name: { type: 'string', description: 'save 时必填，简短名称' },
-        type: { type: 'string', enum: memoryTypes, description: 'user 用户偏好，feedback 纠正反馈，project 项目背景，reference 外部参考' },
+        type: {
+          type: 'string',
+          enum: memoryTypes,
+          description: 'user 用户偏好，feedback 纠正反馈，project 项目背景，reference 外部参考',
+        },
         description: { type: 'string', description: 'save 时提供一句话摘要，每轮都会发送给模型' },
         content: { type: 'string', description: 'save 时必填，记忆正文' },
         query: { type: 'string', description: 'search 时必填，多个关键词用空格分隔' },

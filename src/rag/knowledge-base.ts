@@ -1,3 +1,4 @@
+import { consoleLog, type Log } from '../log';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -20,7 +21,7 @@ export function createKnowledgeBase(root: string, config: EmbeddingConfig) {
     const file = realpathSync(resolve(base, path));
     const source = relative(base, file).split(sep).join('/');
     // 先解析符号链接再检查路径，防止误导入项目外文件或 .memory 等私有目录。
-    const outside = isAbsolute(source) || source.split('/').some(part => part.startsWith('.'));
+    const outside = isAbsolute(source) || source.split('/').some((part) => part.startsWith('.'));
     if (outside || !/\.(md|txt|markdown)$/i.test(source) || !statSync(file).isFile()) {
       throw new Error('请提供项目内的 Markdown 或纯文本文件');
     }
@@ -29,17 +30,20 @@ export function createKnowledgeBase(root: string, config: EmbeddingConfig) {
     const digest = createHash('sha256').update(text).digest('hex');
     if (store.unchanged(source, digest)) return `${source} 内容未改变，跳过导入`;
 
-    const chunks = chunkDocument(text).filter(chunk => tokenize(chunk).length);
+    const chunks = chunkDocument(text).filter((chunk) => tokenize(chunk).length);
     // 等向量全部生成后才替换原有文档，接口失败时旧版本仍然可查。
     const vectors = await embed(chunks);
     store.replace(source, digest, chunks, vectors);
     return `已导入 ${source}，共 ${chunks.length} 个片段`;
   }
 
-  async function syncDocs() {
+  async function syncDocs(log: Log = consoleLog) {
     const docs = join(base, 'docs');
-    const paths = existsSync(docs) ? readdirSync(docs, { withFileTypes: true })
-      .filter(file => file.isFile() && /\.md$/i.test(file.name)).map(file => 'docs/' + file.name) : [];
+    const paths = existsSync(docs)
+      ? readdirSync(docs, { withFileTypes: true })
+          .filter((file) => file.isFile() && /\.md$/i.test(file.name))
+          .map((file) => 'docs/' + file.name)
+      : [];
     for (const source of store.status().sources) {
       if (dirname(source) === 'docs' && /\.md$/i.test(source) && !paths.includes(source)) {
         store.replace(source, '', [], []);
@@ -49,15 +53,18 @@ export function createKnowledgeBase(root: string, config: EmbeddingConfig) {
       try {
         await ingest(path);
       } catch (error) {
-        console.warn(`[知识库] ${path} 导入失败`, error);
+        log(`[知识库] ${path} 导入失败`, error);
       }
     }
   }
 
   return {
-    mode, ingest, syncDocs,
+    mode,
+    ingest,
+    syncDocs,
     status: () => store.status(),
-    search: (query: string, topK?: number) => hybridSearch(store, embed, query, topK, config.provider === 'local'),
+    search: (query: string, topK?: number) =>
+      hybridSearch(store, embed, query, topK, config.provider === 'local'),
     close: () => store.close(),
   };
 }

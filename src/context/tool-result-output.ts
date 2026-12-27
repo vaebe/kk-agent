@@ -20,7 +20,7 @@ export function toolResultOutputToText(output: ToolResultOutput): string {
       return output.reason ?? 'Tool execution denied';
     case 'content':
       return output.value
-        .map(part => {
+        .map((part) => {
           if (part.type === 'text') {
             return part.text;
           }
@@ -48,8 +48,14 @@ export function truncateText(text: string, limit: number): string {
 }
 
 export function isFailure(output: ToolResultOutput): boolean {
-  if (output.type === 'error-text' || output.type === 'error-json' || output.type === 'execution-denied') return true;
+  if (
+    output.type === 'error-text' ||
+    output.type === 'error-json' ||
+    output.type === 'execution-denied'
+  )
+    return true;
   // 本地工具也会直接返回错误字符串，避免把源码里出现的 error 当成执行失败。
-  return /^(?:命令执行失败|请求失败|抓取失败|错误[：:]|文件不存在|目录不存在|未找到匹配内容|找到 \d+ 处匹配|error\b|permission denied|timeout\b)/i
-    .test(toolResultOutputToText(output).trimStart());
+  return /^(?:命令执行失败|请求失败|抓取失败|错误[：:]|文件不存在|目录不存在|未找到匹配内容|找到 \d+ 处匹配|error\b|permission denied|timeout\b)/i.test(
+    toolResultOutputToText(output).trimStart(),
+  );
 }

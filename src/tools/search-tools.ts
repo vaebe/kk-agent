@@ -1,12 +1,13 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve, relative } from 'node:path';
 import { globby } from 'globby';
-import { Keenable } from "keenable";
-import type { ToolDefinition } from './registry'
+import { Keenable } from 'keenable';
+import type { ToolDefinition } from './registry';
 
 export const globTool: ToolDefinition = {
   name: 'glob',
-  description: '按模式搜索文件，遵循 .gitignore 规则。支持 * 和 ** 通配符，如 "src/**/*.ts" 匹配 src 下所有 TypeScript 文件',
+  description:
+    '按模式搜索文件，遵循 .gitignore 规则。支持 * 和 ** 通配符，如 "src/**/*.ts" 匹配 src 下所有 TypeScript 文件',
   parameters: {
     type: 'object',
     properties: {
@@ -61,7 +62,11 @@ export const grepTool: ToolDefinition = {
       if (BIN_EXT.has(ext)) return;
 
       let content: string;
-      try { content = readFileSync(filePath, 'utf-8'); } catch { return; }
+      try {
+        content = readFileSync(filePath, 'utf-8');
+      } catch {
+        return;
+      }
 
       const lines = content.split('\n');
       const rel = relative(baseDir, filePath);
@@ -76,7 +81,11 @@ export const grepTool: ToolDefinition = {
     function walk(dir: string) {
       if (matches.length >= 50) return;
       let entries: string[];
-      try { entries = readdirSync(dir); } catch { return; }
+      try {
+        entries = readdirSync(dir);
+      } catch {
+        return;
+      }
 
       for (const name of entries) {
         if (SKIP.has(name)) continue;
@@ -85,7 +94,9 @@ export const grepTool: ToolDefinition = {
           const stat = statSync(full);
           if (stat.isDirectory()) walk(full);
           else searchFile(full);
-        } catch { /* skip */ }
+        } catch {
+          /* skip */
+        }
       }
     }
 
@@ -123,7 +134,6 @@ export const webSearchTool: ToolDefinition = {
       maxResults: max_results,
       snippetMaxLength: 500,
     });
-    console.log(results.toContext());
 
     return results.toContext() || '没有找到相关结果';
   },
@@ -131,7 +141,8 @@ export const webSearchTool: ToolDefinition = {
 
 export const fetchUrlTool: ToolDefinition = {
   name: 'fetch_url',
-  description: '抓取指定 URL 的网页内容并转换为纯文本（自动剥离 HTML 标签）。让 Agent 阅读外部资料、文档、博客',
+  description:
+    '抓取指定 URL 的网页内容并转换为纯文本（自动剥离 HTML 标签）。让 Agent 阅读外部资料、文档、博客',
   parameters: {
     type: 'object',
     properties: {

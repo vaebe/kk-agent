@@ -1,18 +1,37 @@
 import type { ChannelGateway } from '../channels/gateway';
-import type { CommandHandler } from './index';
+import type { Command, CommandContext } from './types';
 
-export function createChannelCommands(gateway: ChannelGateway): CommandHandler[] {
-  return [
-    cmd => {
-      const showStatus = cmd === '/channel status';
-      if (cmd !== '/channel' && cmd !== '/channel list' && !showStatus) return false;
-      const channels = gateway.list();
-      if (!channels.length) console.log('[channels] 没有注册的通道');
-      for (const channel of channels) {
-        if (showStatus) console.log(`[${channel.name}] ${gateway.getStatus(channel.name)}`);
-        else console.log(`[channels] ${channel.name} — ${channel.description}`);
-      }
-      return true;
+export function createChannelCommand(gateway: ChannelGateway): Command {
+  function list({ log }: CommandContext, status = false) {
+    const channels = gateway.list();
+    if (!channels.length) log('[channels] 没有注册的通道');
+    for (const channel of channels) {
+      if (status) log(`[${channel.name}] ${gateway.getStatus(channel.name)}`);
+      else log(`[channels] ${channel.name} — ${channel.description}`);
+    }
+  }
+
+  return {
+    name: 'channel',
+    description: '查看通道',
+    execute(ctx) {
+      list(ctx);
     },
-  ];
+    children: [
+      {
+        name: 'list',
+        description: '列出通道',
+        execute(ctx) {
+          list(ctx);
+        },
+      },
+      {
+        name: 'status',
+        description: '查看连接状态',
+        execute(ctx) {
+          list(ctx, true);
+        },
+      },
+    ],
+  };
 }

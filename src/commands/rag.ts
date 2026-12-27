@@ -1,21 +1,42 @@
-import type { CommandHandler } from './index';
+import { globby } from 'globby';
+import type { Command } from './types';
 
-export const ragCommands: CommandHandler = async (cmd, { kb }) => {
-  if (!kb) return false;
-  if (/^rag$/i.test(cmd)) {
-    const { sources, size } = kb.status();
-    console.log(`[知识库] ${kb.mode} · ${size} 个片段，${sources.length} 个来源`);
-    for (const source of sources) console.log('  ' + source);
-    return true;
-  }
-
-  // 和课程一样支持 ingest docs/example.md，也允许带 /。文件名里的空格和大小写原样保留。
-  const match = cmd.match(/^ingest(?:\s+(.+))?$/i);
-  if (!match) return false;
-  try {
-    console.log(match[1] ? await kb.ingest(match[1]) : '用法 /ingest 文件路径');
-  } catch (error) {
-    console.error('[导入失败]', error instanceof Error ? error.message : error);
-  }
-  return true;
-};
+export const ragCommands: Command[] = [
+  {
+    name: 'rag',
+    description: '查看知识库',
+    allowBare: true,
+    ignoreCase: true,
+    execute({ kb, log }) {
+      if (!kb) return log('知识库未启用');
+      const { sources, size } = kb.status();
+      log(`[知识库] ${kb.mode} · ${size} 个片段，${sources.length} 个来源`);
+      for (const source of sources) log('  ' + source);
+    },
+  },
+  {
+    name: 'ingest',
+    description: '导入文档',
+    allowBare: true,
+    ignoreCase: true,
+    argument: {
+      kind: 'path',
+      label: '文件路径',
+      suggest: () =>
+        globby('**/*.{md,markdown,txt}', {
+          gitignore: true,
+          followSymbolicLinks: false,
+          caseSensitiveMatch: false,
+          ignore: ['**/node_modules/**'],
+        }).catch(() => []),
+    },
+    async execute({ kb, log }, path) {
+      if (!kb) return log('知识库未启用');
+      try {
+        log(await kb.ingest(path));
+      } catch (error) {
+        log('[导入失败]', error);
+      }
+    },
+  },
+];

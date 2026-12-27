@@ -47,7 +47,14 @@ export class Conversation {
     return this.messages;
   }
 
-  async prepare(model: LanguageModel, system: string, tools: string, usageTracker?: UsageTracker) {
+  async prepare(
+    model: LanguageModel,
+    system: string,
+    tools: string,
+    usageTracker?: UsageTracker,
+    log: (text: string) => void = () => {},
+    signal?: AbortSignal,
+  ) {
     // 首次估算系统提示和工具定义。API 校准后只计工具列表变化的差额。
     const overhead = system + tools;
     if (overhead !== this.overhead) {
@@ -64,7 +71,9 @@ export class Conversation {
     this.replace(defense.messages);
     const { truncated, compacted, softPruned, hardPruned } = defense;
     if (truncated || compacted || softPruned || hardPruned) {
-      console.log(`[上下文] 截断 ${truncated}，预算清理 ${compacted}，软修剪 ${softPruned}，过期 ${hardPruned}`);
+      log(
+        `[上下文] 截断 ${truncated}，预算清理 ${compacted}，软修剪 ${softPruned}，过期 ${hardPruned}`,
+      );
     }
 
     let usedTokens = 0;
@@ -72,9 +81,20 @@ export class Conversation {
       this.replace(microcompact(this.messages).messages);
     }
     if (this.tracker.status.needsAction) {
-      const result = await summarize(model, this.messages, this.summary, window, usageTracker);
+      const result = await summarize(
+        model,
+        this.messages,
+        this.summary,
+        window,
+        usageTracker,
+        log,
+        signal,
+      );
       usedTokens = result.usedTokens;
-      if (result.compressedCount && estimateMessageTokens(result.messages) < estimateMessageTokens(this.messages)) {
+      if (
+        result.compressedCount &&
+        estimateMessageTokens(result.messages) < estimateMessageTokens(this.messages)
+      ) {
         // 例如前 4 条消息合成 1 条摘要，数组就少了 3 条（shift = 3）。
         // 原来的 messages[4] 现在是 messages[1]，所以要把旧下标 4 的时间记到新下标 1。
         const shift = this.messages.length - result.messages.length;
@@ -87,11 +107,10 @@ export class Conversation {
         this.timestamps = times;
         this.summary = result.summary;
         this.replace(result.messages);
-        console.log(`[上下文] 已摘要 ${result.compressedCount} 条历史消息`);
+        log(`[上下文] 已摘要 ${result.compressedCount} 条历史消息`);
       }
     }
-    const { tokens, percent } = this.tracker.status;
-    console.log(`[上下文] 预计 ${tokens}/${window} tokens (${percent}%)`);
+    const { tokens } = this.tracker.status;
     return { messages: this.messages.slice(), usedTokens, full: tokens >= window };
   }
 }

@@ -1,8 +1,10 @@
+import { consoleLog, type Log } from '../log';
 import type { ToolRegistry } from '../tools/registry';
 import type { PluginApi, PluginConfig, PluginDefinition } from './types';
 
 interface LoadedPlugin {
   definition: PluginDefinition;
+  log: PluginApi['log'];
   // 保存注册后的完整工具名。卸载时只移除这个插件提供的工具。
   tools: string[];
 }
@@ -10,7 +12,10 @@ interface LoadedPlugin {
 export class PluginManager {
   private plugins = new Map<string, LoadedPlugin>();
 
-  constructor(private readonly registry: ToolRegistry) {}
+  constructor(
+    private readonly registry: ToolRegistry,
+    private readonly log: Log = consoleLog,
+  ) {}
 
   async load(definition: PluginDefinition, config?: PluginConfig): Promise<string[]> {
     const { name } = definition;
@@ -18,11 +23,15 @@ export class PluginManager {
 
     // 调用方可以覆盖插件的默认配置。合并后再把 ${SUPABASE_URL} 换成实际值。
     const resolvedConfig = this.resolveEnvVars({ ...definition.config, ...config });
-    const plugin: LoadedPlugin = { definition, tools: [] };
+    const plugin: LoadedPlugin = {
+      definition,
+      tools: [],
+      log: (message) => this.log(`[plugin:${name}] ${message}`),
+    };
 
     // 每次加载都创建一份 API。这里的函数记住了本次加载的插件名、配置和工具清单。
     const api: PluginApi = {
-      registerTools: tools => {
+      registerTools: (tools) => {
         for (const tool of tools) {
           // 两个插件都可以提供 query，注册后分别叫 supabase__query、docs__query。
           const fullName = `${name}__${tool.name}`;
@@ -36,7 +45,7 @@ export class PluginManager {
         }
       },
       getConfig: () => resolvedConfig,
-      log: message => console.log(`[plugin:${name}] ${message}`),
+      log: plugin.log,
     };
 
     try {
@@ -60,10 +69,10 @@ export class PluginManager {
 
   private async cleanup(plugin: LoadedPlugin) {
     try {
-      await plugin.definition.destroy?.();
+      await plugin.definition.destroy?.(plugin.log);
     } catch (error) {
       // 即使插件释放资源时出错，也要移除它的工具，并继续卸载其他插件。
-      console.error(`[plugin:${plugin.definition.name}] 清理失败`, error);
+      this.log(`[plugin:${plugin.definition.name}] 清理失败`, error);
     }
     for (const name of plugin.tools) this.registry.unregister(name);
   }

@@ -37,15 +37,18 @@ export function bm25Search(entries: MemoryEntry[], query: string, topK = 5): Sea
     const doc = docs[i];
     let score = 0;
     for (const word of terms) {
-      const tf = doc.filter(token => token === word).length;
+      const tf = doc.filter((token) => token === word).length;
       if (tf === 0) continue;
       const frequency = df.get(word) ?? 0;
       const idf = Math.log(1 + (docs.length - frequency + 0.5) / (frequency + 0.5));
       // 长记忆更容易碰巧命中，所以要根据它和平均长度的差距调整分数。
-      const lengthFactor = 1 - B + B * doc.length / averageLength;
-      score += idf * tf * (K1 + 1) / (tf + K1 * lengthFactor);
+      const lengthFactor = 1 - B + (B * doc.length) / averageLength;
+      score += (idf * tf * (K1 + 1)) / (tf + K1 * lengthFactor);
     }
     return { entry, score };
   });
-  return hits.filter(hit => hit.score > 0).sort((a, b) => b.score - a.score).slice(0, topK);
+  return hits
+    .filter((hit) => hit.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, topK);
 }

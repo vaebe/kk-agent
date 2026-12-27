@@ -14,8 +14,18 @@ interface SnapshotInput {
 export function buildContextSnapshot(input: SnapshotInput) {
   const { model, windowTokens, system, tools, messages } = input;
   const slices = [
-    { name: '系统提示', icon: '◆', color: 35, tokens: estimateMessageTokens([{ role: 'system', content: system }]) },
-    { name: '工具定义', icon: '◇', color: 33, tokens: estimateMessageTokens([{ role: 'system', content: tools }]) },
+    {
+      name: '系统提示',
+      icon: '◆',
+      color: 35,
+      tokens: estimateMessageTokens([{ role: 'system', content: system }]),
+    },
+    {
+      name: '工具定义',
+      icon: '◇',
+      color: 33,
+      tokens: estimateMessageTokens([{ role: 'system', content: tools }]),
+    },
     { name: '历史消息', icon: '●', color: 36, tokens: estimateMessageTokens(messages) },
   ];
   // 索引已经包含在 system 里，单独展示时从系统提示里扣除，保证合计不变。
@@ -29,7 +39,12 @@ export function buildContextSnapshot(input: SnapshotInput) {
   const threshold = Math.ceil(windowTokens * ACTION_RATIO);
   slices.push(
     { name: '距压缩线', icon: '○', color: 90, tokens: Math.max(0, threshold - usedTokens) },
-    { name: '剩余缓冲', icon: '▢', color: 32, tokens: Math.max(0, windowTokens - Math.max(threshold, usedTokens)) },
+    {
+      name: '剩余缓冲',
+      icon: '▢',
+      color: 32,
+      tokens: Math.max(0, windowTokens - Math.max(threshold, usedTokens)),
+    },
   );
   return { model, windowTokens, usedTokens, slices };
 }
@@ -38,7 +53,8 @@ type ContextSnapshot = ReturnType<typeof buildContextSnapshot>;
 
 function symbol(slice: ContextSnapshot['slices'][number]) {
   return process.stdout.isTTY && !process.env.NO_COLOR
-    ? `\x1b[${slice.color}m${slice.icon}\x1b[0m` : slice.icon;
+    ? `\x1b[${slice.color}m${slice.icon}\x1b[0m`
+    : slice.icon;
 }
 
 export function renderContextMatrix({ windowTokens, slices }: ContextSnapshot) {
@@ -47,21 +63,29 @@ export function renderContextMatrix({ windowTokens, slices }: ContextSnapshot) {
   let total = 0;
   for (const slice of slices) {
     total += slice.tokens;
-    const end = Math.min(256, Math.round(total / windowTokens * 256));
+    const end = Math.min(256, Math.round((total / windowTokens) * 256));
     while (cells.length < end) cells.push(symbol(slice));
   }
-  return Array.from({ length: 16 }, (_, row) => cells.slice(row * 16, row * 16 + 16).join(' ')).join('\n');
+  return Array.from({ length: 16 }, (_, row) =>
+    cells.slice(row * 16, row * 16 + 16).join(' '),
+  ).join('\n');
 }
 
 export function renderContextView(snapshot: ContextSnapshot) {
   const { model, usedTokens, windowTokens, slices } = snapshot;
-  const percent = (tokens: number) => (tokens / windowTokens * 100).toFixed(2) + '%';
+  const percent = (tokens: number) => ((tokens / windowTokens) * 100).toFixed(2) + '%';
   const legend = [
-    model, `估算 ${usedTokens}/${windowTokens} tokens (${percent(usedTokens)})`, '',
-    ...slices.map(s => `${symbol(s)} ${s.name}  ${s.tokens} (${percent(s.tokens)})`),
-    '', `自动压缩线 ${ACTION_RATIO * 100}%`,
+    model,
+    `估算 ${usedTokens}/${windowTokens} tokens (${percent(usedTokens)})`,
+    '',
+    ...slices.map((s) => `${symbol(s)} ${s.name}  ${s.tokens} (${percent(s.tokens)})`),
+    '',
+    `自动压缩线 ${ACTION_RATIO * 100}%`,
   ];
-  return renderContextMatrix(snapshot).split('\n').map((row, i) => row + '   ' + (legend[i] ?? '')).join('\n');
+  return renderContextMatrix(snapshot)
+    .split('\n')
+    .map((row, i) => row + '   ' + (legend[i] ?? ''))
+    .join('\n');
 }
 
 export function renderUsageView(tracker: UsageTracker) {
@@ -79,9 +103,12 @@ export function renderUsageView(tracker: UsageTracker) {
     lines.push('存在未配置单价的模型，无法估算总费用');
   } else {
     const saved = t.baselineCost ? t.savedCost / t.baselineCost : 0;
-    lines.push('参考价估算（美元，非账单）', '本次费用  $' + t.cost.toFixed(8),
+    lines.push(
+      '参考价估算（美元，非账单）',
+      '本次费用  $' + t.cost.toFixed(8),
       '无缓存    $' + t.baselineCost.toFixed(8),
-      '节省      $' + t.savedCost.toFixed(8) + ` (${(saved * 100).toFixed(1)}%)`);
+      '节省      $' + t.savedCost.toFixed(8) + ` (${(saved * 100).toFixed(1)}%)`,
+    );
   }
   return lines.join('\n');
 }

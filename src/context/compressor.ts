@@ -10,31 +10,38 @@ import { isFailure, textToolResultOutput, toolResultOutputToText } from './tool-
 function messageToText(message: ModelMessage): string {
   if (typeof message.content === 'string') return message.content;
 
-  return message.content.map(part => {
-    switch (part.type) {
-      case 'text':
-      case 'reasoning':
-        return part.text;
-      case 'tool-call':
-        return `[调用 ${part.toolName} #${part.toolCallId}] ${JSON.stringify(part.input)}`;
-      case 'tool-result':
-        // 成功和失败可能返回相同的文字，额外保留 output.type 供摘要模型区分。
-        return `[结果 ${part.toolName} #${part.toolCallId} ${part.output.type}] ${toolResultOutputToText(part.output)}`;
-      case 'tool-approval-request':
-        return `[请求审批 ${part.approvalId} #${part.toolCallId}] ${part.reason ?? ''}`;
-      case 'tool-approval-response':
-        return `[审批${part.approved ? '通过' : '拒绝'} ${part.approvalId}] ${part.reason ?? ''}`;
-      default:
-        return `[${part.type}]`;
-    }
-  }).join('\n');
+  return message.content
+    .map((part) => {
+      switch (part.type) {
+        case 'text':
+        case 'reasoning':
+          return part.text;
+        case 'tool-call':
+          return `[调用 ${part.toolName} #${part.toolCallId}] ${JSON.stringify(part.input)}`;
+        case 'tool-result':
+          // 成功和失败可能返回相同的文字，额外保留 output.type 供摘要模型区分。
+          return `[结果 ${part.toolName} #${part.toolCallId} ${part.output.type}] ${toolResultOutputToText(part.output)}`;
+        case 'tool-approval-request':
+          return `[请求审批 ${part.approvalId} #${part.toolCallId}] ${part.reason ?? ''}`;
+        case 'tool-approval-response':
+          return `[审批${part.approved ? '通过' : '拒绝'} ${part.approvalId}] ${part.reason ?? ''}`;
+        default:
+          return `[${part.type}]`;
+      }
+    })
+    .join('\n');
 }
 
 // 第一层：本地清理旧工具结果，无需调用模型。
 
 const CLEARABLE_TOOLS = new Set([
-  'read_file', 'bash', 'grep', 'glob', 'list_directory',
-  'edit_file', 'write_file',
+  'read_file',
+  'bash',
+  'grep',
+  'glob',
+  'list_directory',
+  'edit_file',
+  'write_file',
 ]);
 const KEEP_RECENT_TOOL_RESULTS = 3;
 const CLEARED_TEXT = '[tool result cleared]';
@@ -67,7 +74,8 @@ export function microcompact(messages: ModelMessage[]): {
 
       // 保留失败和拒绝信息，避免把它们改写成普通的成功结果。
       const { output } = part;
-      if (isFailure(output) || toolResultOutputToText(output).length <= CLEARED_TEXT.length) continue;
+      if (isFailure(output) || toolResultOutputToText(output).length <= CLEARED_TEXT.length)
+        continue;
       if (output.type === 'text' && output.value === CLEARED_TEXT) continue;
 
       // 仅在首次清理时复制内容数组，避免改动原始历史。
@@ -132,6 +140,8 @@ export async function summarize(
   existingSummary?: string,
   windowSize = Infinity,
   tracker?: UsageTracker,
+  log: (text: string) => void = () => {},
+  signal?: AbortSignal,
 ): Promise<CompactionResult> {
   const unchanged = { messages, summary: existingSummary ?? '', compressedCount: 0, usedTokens: 0 };
 
@@ -144,12 +154,14 @@ export async function summarize(
 
   // 上轮返回的消息可能已经包含同一份摘要，只向模型传一次。
   const first = messages[0];
-  const hasSummary = existingSummary && first.role === 'user' && first.content === formatSummary(existingSummary);
+  const hasSummary =
+    existingSummary && first.role === 'user' && first.content === formatSummary(existingSummary);
   const start = hasSummary ? 1 : 0;
   if (alignedIdx <= start) return unchanged;
 
-  const conversationText = messages.slice(start, alignedIdx)
-    .map(msg => {
+  const conversationText = messages
+    .slice(start, alignedIdx)
+    .map((msg) => {
       const content = messageToText(msg);
       return content.trim() ? `**${msg.role}**: ${content}` : '';
     })
@@ -170,15 +182,23 @@ export async function summarize(
   if (promptTokens >= windowSize) return unchanged;
 
   try {
-    const { text: summary, usage, response } = await generateText({
+    const {
+      text: summary,
+      usage,
+      response,
+    } = await generateText({
       model,
+      abortSignal: signal,
       include: { responseBody: true },
       system: COMPRESS_PROMPT,
       prompt: userPrompt,
     });
 
     // 即使摘要为空，模型也已经产生了用量。
-    tracker?.record(typeof model === 'string' ? model : model.modelId, normalizeUsage(usage, readCacheHit(response.body)));
+    tracker?.record(
+      typeof model === 'string' ? model : model.modelId,
+      normalizeUsage(usage, readCacheHit(response.body)),
+    );
     const usedTokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
     if (!summary.trim()) return { ...unchanged, usedTokens };
 
@@ -194,7 +214,8 @@ export async function summarize(
       usedTokens,
     };
   } catch (err) {
-    console.error('[Compaction] LLM 摘要失败:', err);
+    signal?.throwIfAborted();
+    log('[上下文] 摘要失败：' + String(err));
     return unchanged;
   }
 }

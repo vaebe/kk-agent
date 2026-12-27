@@ -28,7 +28,11 @@ export function extractPaths(content: string): string[] {
   return [...new Set(paths)];
 }
 
-export function validateEntry(entry: MemoryEntry, baseDir = '.', now = Date.now()): ValidationIssue[] {
+export function validateEntry(
+  entry: MemoryEntry,
+  baseDir = '.',
+  now = Date.now(),
+): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   for (const path of extractPaths(entry.content)) {
     // 相对路径从项目根目录算起，绝对路径保持原样。
@@ -48,7 +52,11 @@ export function validateEntry(entry: MemoryEntry, baseDir = '.', now = Date.now(
   return issues;
 }
 
-export function lintAll(entries: MemoryEntry[], baseDir = '.', now = Date.now()): ValidationReport[] {
+export function lintAll(
+  entries: MemoryEntry[],
+  baseDir = '.',
+  now = Date.now(),
+): ValidationReport[] {
   // 先统计所有名字，这样同名的第一条也能收到提醒。
   const counts = new Map<string, number>();
   for (const { name } of entries) counts.set(name, (counts.get(name) ?? 0) + 1);
@@ -58,7 +66,10 @@ export function lintAll(entries: MemoryEntry[], baseDir = '.', now = Date.now())
     const issues = validateEntry(entry, baseDir, now);
     const count = counts.get(entry.name) ?? 0;
     if (count > 1) {
-      issues.push({ kind: 'duplicate_name', message: `有 ${count} 条同名记忆，请核对类型和内容后再判断是否合并` });
+      issues.push({
+        kind: 'duplicate_name',
+        message: `有 ${count} 条同名记忆，请核对类型和内容后再判断是否合并`,
+      });
     }
     if (issues.length) reports.push({ entry, issues });
   }

@@ -4,7 +4,15 @@ import { bm25Search } from '../src/memory/search';
 import type { MemoryEntry } from '../src/memory/store';
 
 function memory(name: string, description: string, content: string): MemoryEntry {
-  return { type: 'project', name, description, content, filename: `project_${name}.md`, lastReadAt: 0, lastWriteAt: 0 };
+  return {
+    type: 'project',
+    name,
+    description,
+    content,
+    filename: `project_${name}.md`,
+    lastReadAt: 0,
+    lastWriteAt: 0,
+  };
 }
 
 test('记忆搜索按中文单字和完整英文词匹配，忽略大小写和标点', () => {
@@ -21,7 +29,10 @@ test('长度相同时，关键词在名称、摘要、正文中的权重依次�
   const summary = memory('tools', 'pnpm', 'install');
   const body = memory('setup', 'manager', 'pnpm');
   const hits = bm25Search([body, summary, title], 'pnpm');
-  assert.deepEqual(hits.map(hit => hit.entry), [title, summary, body]);
+  assert.deepEqual(
+    hits.map((hit) => hit.entry),
+    [title, summary, body],
+  );
   assert.ok(hits[0].score > hits[1].score && hits[1].score > hits[2].score);
 });
 
@@ -30,7 +41,10 @@ test('BM25 优先匹配少见词，命中次数相同时更偏向短记忆', () 
   const common = memory('two', 'tool', 'build');
   const long = memory('three', 'tool', 'build the entire project');
   const hits = bm25Search([long, common, rare], 'build vite');
-  assert.deepEqual(hits.map(hit => hit.entry), [rare, common, long]);
+  assert.deepEqual(
+    hits.map((hit) => hit.entry),
+    [rare, common, long],
+  );
 });
 
 test('默认只取前五条，传入 topK 可以调整返回数量', () => {

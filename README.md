@@ -40,13 +40,33 @@ GITHUB_PERSONAL_ACCESS_TOKEN=your-github-token
 pnpm start
 ```
 
-看到 `你：` 后，输入下面这句话，按回车发送。
+看到 Mini Agent 输入框后，输入下面这句话，按回车发送。
 
 > 请用 read_file 读取 package.json，告诉我 pnpm start 和 pnpm dev 有什么区别。只读文件，不执行命令。
 
-如果模型调用了工具，终端会显示 `[调用: read_file(...)]` 和 `[结果: ...]`。你可以对照输出检查回答。两个命令都会启动同一个助手，`pnpm dev` 还会监听源码变化并自动重启。
+模型回复会逐段显示。工具执行时会出现一行进度，结束后更新为结果摘要。按 `Ctrl+O` 可以展开参数和返回内容，工具本身的长度限制仍然生效。
 
-输入 `exit` 或直接按空回车即可结束对话。
+## 终端操作
+
+交互终端默认使用 [Pi TUI](https://github.com/badlogic/pi-mono/tree/main/packages/tui)，保留终端原生滚动和复制。先输入 `/` 试试命令菜单，或输入 `/help` 查看完整列表。
+
+| 按键 | 操作 |
+| --- | --- |
+| Enter | 发送消息，空白输入会忽略。命令菜单打开时执行选中命令。从缩写选中 `/dream` 时第一次只补全，第二次才执行 |
+| Ctrl+J 或 Shift+Enter | 换行，部分终端只能识别 Ctrl+J |
+| ↑ / ↓ | 选择菜单项，或在输入框首尾翻看历史 |
+| Tab | 补全命令、子命令和参数。例如输入 `/plugin unload su` 后按 Tab 可补全已加载的 `supabase` |
+| @ | 查找项目文件并插入路径，遵循 .gitignore，不会自动读取正文 |
+| Esc | 关闭补全菜单，或取消当前终端对话 |
+| Ctrl+O | 展开或折叠当前屏幕上的工具详情 |
+| Ctrl+L | 空闲时清理对话显示，保留会话和存档 |
+| Ctrl+C | 执行中请求取消，空闲时清空草稿，草稿为空时退出 |
+
+提交缺参数的命令或未知的单段命令时，程序会在本地提示用法或报错。以 `/tmp` 这类路径开头的提问请写成“查看 /tmp”。更长的路径如 `/Users/vae/project` 可以直接提问。详见[命令系统设计](docs/design/command-registry.md)。
+
+输入 `exit` 或 `/exit` 也可以退出。取消会中断模型请求、摘要请求和重试等待，并通知支持取消的工具。已经执行的操作不会回滚，部分工具和子进程可能继续运行。开始执行的用户提问已保存，失败或取消时不会把半截回复当成完整答案存档。
+
+需要逐行查看输出时使用 `pnpm start --plain`。管道、重定向和 `TERM=dumb` 自动使用文本模式，保留空回车退出。
 
 ## 继续上次对话
 
@@ -54,7 +74,7 @@ pnpm start
 | --- | --- |
 | `pnpm start` | 从空上下文开始 |
 | `pnpm dev` | 从空上下文开始，监听源码变化 |
-| `pnpm run continue` | 加载已有历史，找不到历史文件时从空上下文开始 |
+| `pnpm run continue` | 加载已有历史，找不到历史文件时从空上下文开始。TUI 回显最近 20 条记录中的用户文本和助手正文 |
 
 **三个命令都会追加写入同一个文件** `.sessions/default.jsonl`。例如，先后运行两次 `pnpm start`，第二次对话看不到第一次的消息，但之后运行 `pnpm run continue` 会读到两次的记录。要彻底分开两段对话，请先退出程序，再把这个文件移走备份。
 
@@ -137,7 +157,7 @@ Node.js 26 内置 SQLite 加载 `sqlite-vec` 扩展。不同模型的索引相�
 | `/code-review 查看 src/rag 的实现` | 激活技能并立即请求模型，不带任务也会发起对话 |
 | `/skill unload code-review` | 从下一轮系统提示中移除审查流程，保留技能文件和已有聊天记录 |
 
-可以同时激活多个技能。快捷命令执行完仍保持激活，重启后激活列表清空。[加载器](src/skills/loader.ts) 在启动时读取 `.skills/<目录名>/SKILL.md`，未激活时只将名称、简介和适用场景加入系统提示。要添加技能，参照示例新建文件并重启，目录名就是命令名。
+可以同时激活多个技能。快捷命令执行完仍保持激活，重启后激活列表清空。[加载器](src/skills/loader.ts) 在启动时读取 `.skills/<目录名>/SKILL.md`，未激活时只将名称、简介和适用场景加入系统提示。要添加技能，参照示例新建文件并重启，目录名就是命令名。遇到与内置命令或别名重名的技能，用 `/skill load <名称>` 激活。
 
 ### 第十五课 · 加载和卸载插件
 
@@ -161,7 +181,7 @@ Node.js 26 内置 SQLite 加载 `sqlite-vec` 扩展。不同模型的索引相�
 
 ### 查看上下文和缓存费用
 
-启动时会显示 16 × 16 的上下文占用图。对话中可随时输入以下本地命令，命令不会写入会话，也不会调用聊天模型。
+底栏显示上下文占比和本次运行的估算费用。输入 `/context` 查看 16 × 16 的上下文占用图，输入 `/debug` 查看工具统计和提示词管道。对话中可随时输入以下本地命令，命令不会写入会话，也不会调用聊天模型。
 
 | 命令 | 用途 |
 |---|---|
@@ -187,7 +207,7 @@ Node.js 26 内置 SQLite 加载 `sqlite-vec` 扩展。不同模型的索引相�
 
 > 请保留 app/index.html，创建 app/App.tsx 和 app/styles.css，实现一个带加减按钮的 React 计数器。在 App.tsx 中用 createRoot 挂载到 #root，完成后调用 start_preview。
 
-打开终端返回的地址，默认是 [http://localhost:8080](http://localhost:8080)。浏览器需要联网加载 React 和 Babel。预览服务启动后，如果退出对话时进程仍在运行，按 `Ctrl+C` 停止服务。
+打开终端返回的地址，默认是 [http://localhost:8080](http://localhost:8080)。浏览器需要联网加载 React 和 Babel。正常退出对话时，程序会关闭自己启动的预览服务。
 
 默认情况下，Git 只跟踪 `app/` 下的 `index.html`。生成的页面源码需要另行保存或调整忽略规则后再提交。
 
@@ -195,11 +215,11 @@ Node.js 26 内置 SQLite 加载 `sqlite-vec` 扩展。不同模型的索引相�
 
 以“读取 package.json”为例，可以按下面的顺序跟读代码。
 
-1. [命令行入口](src/index.ts) 初始化工具、加载会话、[组装系统提示词](src/context/prompt-builder.ts)，收到问题后先保存用户输入。
-2. [Agent 循环](src/agent/loop.ts) 把问题和可用工具发给模型，边接收边打印回复。如果模型请求读取文件，[工具注册表](src/tools/registry.ts) 会调用 [read_file](src/tools/file-tools.ts)。
+1. [命令行入口](src/index.ts) 选择[交互界面](src/ui/tui.ts)或[文本界面](src/ui/plain.ts)。两种界面都把输入交给[应用层](src/application.ts)的 `submit`。它先分发命令，普通问题进入队列，轮到执行时保存用户输入、[组装系统提示词](src/context/prompt-builder.ts)。
+2. [Agent 循环](src/agent/loop.ts) 把问题和可用工具发给模型，把回复片段和工具进度转换成[事件](src/agent/events.ts)。[对话区](src/ui/transcript.ts)把文字追加到当前回答，按调用 ID 更新对应的工具行。如果模型请求读取文件，[工具注册表](src/tools/registry.ts) 会调用 [read_file](src/tools/file-tools.ts)。
 3. 工具结果加入对话，模型在下一步根据文件内容作答。如果模型没有继续调用工具，本轮就结束。[会话存储](src/session/store.ts) 将新增的回复和工具结果按顺序写入文件。
 
-每轮最多执行 15 步。遇到[可重试的错误](src/agent/retry.ts)时，每步最多重试 3 次。[循环检测](src/agent/loop-detection.ts) 会提醒模型调整重复操作，严重时停止本轮。进程内累计的输入和输出超过 500,000 tokens 时，程序会在当前步骤结束后停止本轮。这个计数会随进程重启而重置，不能用作账单上限。
+每轮最多执行 15 步。遇到[可重试的错误](src/agent/retry.ts)时，每步最多重试 3 次。收到工具调用后不再自动重试这一步，以免重复写入。[循环检测](src/agent/loop-detection.ts) 会提醒模型调整重复操作，严重时停止本轮。进程内累计的输入和输出超过 500,000 tokens 时，程序会在当前步骤结束后停止本轮。这个计数会随进程重启而重置，不能用作账单上限。
 
 ### 工具速查
 

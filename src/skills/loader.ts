@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 export interface SkillDefinition {
   name: string;
+  invocation: string;
   description: string;
   whenToUse?: string;
   content: string;
@@ -29,7 +30,12 @@ export class SkillLoader {
 
       // 目录名就是命令名。例如 .skills/code-review/SKILL.md 对应 /code-review。
       const parsed = this.parseFrontmatter(readFileSync(file, 'utf8'));
-      this.skills.set(entry.name, { name: entry.name, dirPath, ...parsed });
+      this.skills.set(entry.name, {
+        name: entry.name,
+        invocation: `/${entry.name}`,
+        dirPath,
+        ...parsed,
+      });
     }
     return this.list();
   }
@@ -53,12 +59,12 @@ export class SkillLoader {
     }
 
     // 其他技能只列简介，避免每轮都为用不到的流程消耗 Token。
-    const available = this.list().filter(skill => !activeSkills.has(skill.name));
+    const available = this.list().filter((skill) => !activeSkills.has(skill.name));
     if (available.length) {
       lines.push('可用的 Skills（输入 /skill load <name> 激活）：');
       for (const skill of available) {
         const hint = skill.whenToUse ? `（适用场景：${skill.whenToUse}）` : '';
-        lines.push(`  /${skill.name} — ${skill.description}${hint}`);
+        lines.push(`  ${skill.invocation} — ${skill.description}${hint}`);
       }
     }
     return lines.join('\n');
@@ -77,7 +83,10 @@ export class SkillLoader {
       if (colon < 1) continue;
       const key = line.slice(0, colon).trim();
       let value = line.slice(colon + 1).trim();
-      if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      if (
+        (value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))
+      ) {
         value = value.slice(1, -1);
       }
       fields[key] = value;

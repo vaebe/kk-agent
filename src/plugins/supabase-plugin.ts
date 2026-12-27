@@ -68,15 +68,19 @@ export const supabasePlugin: PluginDefinition = {
           if (!Object.hasOwn(mockData, table)) return `找不到示例表 ${table}`;
           let matches = mockData[table];
           if (where) {
-            const [field, value] = where.split('=').map(part => part.trim());
-            matches = matches.filter(row => Object.hasOwn(row, field) && String(row[field]) === value);
+            const [field, value] = where.split('=').map((part) => part.trim());
+            matches = matches.filter(
+              (row) => Object.hasOwn(row, field) && String(row[field]) === value,
+            );
           }
 
           // total 表示符合条件的总数，limit 只限制交给模型的行数。
           let rows = matches.slice(0, limit);
           if (select !== '*') {
-            const fields = select.split(',').map(field => field.trim());
-            rows = rows.map(row => Object.fromEntries(fields.map(field => [field, row[field]])));
+            const fields = select.split(',').map((field) => field.trim());
+            rows = rows.map((row) =>
+              Object.fromEntries(fields.map((field) => [field, row[field]])),
+            );
           }
           return { table, rows, total: matches.length, note: '本地示例数据' };
         },
@@ -106,8 +110,7 @@ export const supabasePlugin: PluginDefinition = {
     ]);
   },
 
-  destroy() {
-    // 真实插件可以在这里关闭数据库连接。示例只需显示卸载时机。
-    console.log('[plugin:supabase] 示例插件已停止');
+  destroy(log) {
+    log('示例插件已停止');
   },
 };

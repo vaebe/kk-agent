@@ -1,10 +1,10 @@
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { version, name } from '../../package.json'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { version, name } from '../../package.json';
 
 const mcpClient = new Client({
   name,
   version: version,
-})
+});
 
 const githubMcpTransport = new StreamableHTTPClientTransport(
   new URL('https://api.githubcopilot.com/mcp/'),
@@ -17,9 +17,6 @@ const githubMcpTransport = new StreamableHTTPClientTransport(
       },
     },
   },
-)
+);
 
-export {
-  mcpClient,
-  githubMcpTransport
-}
+export { mcpClient, githubMcpTransport };

@@ -1,5 +1,10 @@
 import type { ModelMessage, ToolResultPart } from 'ai';
-import { isFailure, textToolResultOutput, toolResultOutputToText, truncateText } from './tool-result-output';
+import {
+  isFailure,
+  textToolResultOutput,
+  toolResultOutputToText,
+  truncateText,
+} from './tool-result-output';
 
 // ── Layer 1: Token Estimation ────────────────────────
 
@@ -9,7 +14,8 @@ const TOKENS_PER_CHAR = 1.2 / 4;
 
 export class TokenTracker {
   constructor(readonly windowSize = CONTEXT_WINDOW) {
-    if (!Number.isSafeInteger(windowSize) || windowSize <= 0) throw new Error('CONTEXT_WINDOW 必须为正整数');
+    if (!Number.isSafeInteger(windowSize) || windowSize <= 0)
+      throw new Error('CONTEXT_WINDOW 必须为正整数');
   }
 
   private lastPreciseCount = 0;
@@ -53,7 +59,8 @@ export class TokenTracker {
     const remainingTokens = this.windowSize * ACTION_RATIO - this.estimatedTokens;
     return {
       maxSingleResult: Math.floor(this.windowSize * 0.5 * 2),
-      contextBudgetChars: countMessagesChars(messages) + Math.floor(remainingTokens / TOKENS_PER_CHAR),
+      contextBudgetChars:
+        countMessagesChars(messages) + Math.floor(remainingTokens / TOKENS_PER_CHAR),
     };
   }
 }
@@ -108,7 +115,7 @@ export function truncateToolResults(
   let compacted = 0;
 
   // 一条消息可能同时包含多个结果和审批，只替换命中的结果。
-  const limited = mapResults(messages, part => {
+  const limited = mapResults(messages, (part) => {
     const text = toolResultOutputToText(part.output);
     if (text.length <= config.maxSingleResult || isFailure(part.output)) return part;
     truncated++;
@@ -118,7 +125,7 @@ export function truncateToolResults(
   let excess = countMessagesChars(limited) - config.contextBudgetChars;
   if (excess <= 0) return { messages: limited, truncated, compacted };
 
-  const result = mapResults(limited, part => {
+  const result = mapResults(limited, (part) => {
     if (excess <= 0 || isFailure(part.output)) return part;
     const marker = `[compacted: ${part.toolName}]`;
     const saved = toolResultOutputToText(part.output).length - marker.length;
@@ -158,9 +165,9 @@ interface TTLConfig {
 }
 
 const DEFAULT_TTL: TTLConfig = {
-  softTTLMs: 5 * 60 * 1000,    // 5 minutes
-  hardTTLMs: 10 * 60 * 1000,   // 10 minutes
-  keepHeadTail: 500,           // chars to keep in soft prune
+  softTTLMs: 5 * 60 * 1000, // 5 minutes
+  hardTTLMs: 10 * 60 * 1000, // 10 minutes
+  keepHeadTail: 500, // chars to keep in soft prune
 };
 
 export interface PruneResult {
@@ -188,7 +195,12 @@ export function ttlPrune(
     if (age < config.softTTLMs || isFailure(part.output)) return part;
 
     const text = toolResultOutputToText(part.output);
-    if (text.startsWith('[tool result expired:') || text.startsWith('[compacted:') || text === '[tool result cleared]') return part;
+    if (
+      text.startsWith('[tool result expired:') ||
+      text.startsWith('[compacted:') ||
+      text === '[tool result cleared]'
+    )
+      return part;
     if (age >= config.hardTTLMs) {
       hardPruned++;
       return { ...part, output: textToolResultOutput(`[tool result expired: ${part.toolName}]`) };
@@ -198,7 +210,10 @@ export function ttlPrune(
     const marker = '\n[soft pruned]\n';
     if (text.length <= keep * 2 + marker.length) return part;
     softPruned++;
-    return { ...part, output: textToolResultOutput(text.slice(0, keep) + marker + text.slice(text.length - keep)) };
+    return {
+      ...part,
+      output: textToolResultOutput(text.slice(0, keep) + marker + text.slice(text.length - keep)),
+    };
   });
 
   return { messages: result, softPruned, hardPruned };

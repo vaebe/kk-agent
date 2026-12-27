@@ -4,15 +4,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { normalizeUsage, UsageTracker } from '../src/usage/tracker';
-import { buildContextSnapshot, renderContextMatrix, renderContextView, renderUsageView } from '../src/context/view';
+import {
+  buildContextSnapshot,
+  renderContextMatrix,
+  renderContextView,
+  renderUsageView,
+} from '../src/context/view';
 
-test('普通输入、缓存读写分别计价，关闭模拟只影响之后的费用', t => {
+test('普通输入、缓存读写分别计价，关闭模拟只影响之后的费用', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'mini-usage-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, 'usage', 'today.jsonl');
   const tracker = new UsageTracker(path);
   const usage = normalizeUsage({
-    inputTokens: 1000, outputTokens: 100, totalTokens: 1100,
+    inputTokens: 1000,
+    outputTokens: 100,
+    totalTokens: 1100,
     inputTokenDetails: { noCacheTokens: 100, cacheReadTokens: 800, cacheWriteTokens: 100 },
     outputTokenDetails: { textTokens: 100, reasoningTokens: 0 },
   });
@@ -25,26 +32,42 @@ test('普通输入、缓存读写分别计价，关闭模拟只影响之后的�
   assert.equal(second.cost, first.baselineCost);
   assert.equal(tracker.totals().hitRate, 0.8);
   assert.match(renderUsageView(tracker), /0\.00023520/);
-  assert.deepEqual(readFileSync(path, 'utf8').trim().split('\n').map(line => JSON.parse(line)), [first, second]);
+  assert.deepEqual(
+    readFileSync(path, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line)),
+    [first, second],
+  );
 });
 
 test('无记录和未知模型不产生虚假费用', () => {
   const tracker = new UsageTracker();
   assert.doesNotMatch(renderUsageView(tracker), /NaN|Infinity/);
-  tracker.record('no-price', { inputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 1 });
+  tracker.record('no-price', {
+    inputTokens: 10,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    outputTokens: 1,
+  });
   assert.equal(tracker.totals().cost, null);
   assert.match(renderUsageView(tracker), /未配置单价/);
 });
 
 test('上下文矩阵固定 16×16，按当前 75% 阈值分配缓冲区，超限不显示负数', () => {
   for (const length of [0, 1000, 3000, 5000]) {
-    const snapshot = buildContextSnapshot({ model: 'offline', windowTokens: 1000, system: '', tools: '',
-      messages: [{ role: 'user', content: 'x'.repeat(length) }] });
+    const snapshot = buildContextSnapshot({
+      model: 'offline',
+      windowTokens: 1000,
+      system: '',
+      tools: '',
+      messages: [{ role: 'user', content: 'x'.repeat(length) }],
+    });
     const rows = renderContextMatrix(snapshot).split('\n');
     assert.equal(rows.length, 16);
-    assert.ok(rows.every(row => row.split(' ').length === 16));
+    assert.ok(rows.every((row) => row.split(' ').length === 16));
     assert.equal(snapshot.slices[3].tokens, Math.max(0, 750 - snapshot.usedTokens));
-    assert.ok(snapshot.slices.every(slice => slice.tokens >= 0));
+    assert.ok(snapshot.slices.every((slice) => slice.tokens >= 0));
     assert.match(renderContextView(snapshot), /75%/);
   }
 });

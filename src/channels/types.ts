@@ -1,7 +1,7 @@
 // 不同平台发来的消息格式各不相同。通道先把它们转成网关能读懂的字段。
 export interface IncomingMessage {
-  channelId: string;  // 消息来自哪个会话，例如飞书的 chat_id
-  senderId: string;   // 谁发的，例如飞书用户的 open_id
+  channelId: string; // 消息来自哪个会话，例如飞书的 chat_id
+  senderId: string; // 谁发的，例如飞书用户的 open_id
   senderName: string;
   text: string;
   raw?: unknown;
