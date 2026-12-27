@@ -32,6 +32,12 @@ export class ToolRegistry {
     }
   }
 
+  unregister(name: string): boolean {
+    // 同名的延迟工具重新加载后，也需要重新通过 tool_search 发现。
+    this.discoveredTools.delete(name);
+    return this.tools.delete(name);
+  }
+
   async registerMCPServer(
     serverName: string,
     client: Client,

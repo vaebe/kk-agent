@@ -53,10 +53,13 @@ const toolSearchTool: ToolDefinition = {
 registry.register(toolSearchTool);
 
 export const initToolRegistry = async (memoryStore: MemoryStore, kb: KnowledgeBase) => {
-
   registry.register(...allTools, createMemoryTool(memoryStore), ...createRagTools(kb));
   await registry.registerMCPServer('github', mcpClient, githubMcpTransport);
+  return registry;
+}
 
+// 插件也会注册工具，等启动时的插件全部加载完再统计。
+export function printToolStats() {
   const allCount = registry.getAll().length;
   const activeTools = registry.getActiveTools();
   const estimate = registry.countTokenEstimate();
@@ -66,6 +69,4 @@ export const initToolRegistry = async (memoryStore: MemoryStore, kb: KnowledgeBa
   console.log(`  活跃工具: ${activeTools.length} 个（非延迟）`);
   console.log(`  延迟工具: ${allCount - activeTools.length} 个`);
   console.log(`  Token 估算: ~${estimate.active} (活跃) + ~${estimate.deferred} (延迟)`);
-
-  return registry
 }

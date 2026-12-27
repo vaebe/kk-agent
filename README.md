@@ -4,7 +4,7 @@
 
 > **运行前请注意**：本地工具可以直接覆盖文件和执行 Shell 命令，执行前不会逐次询问。文件访问范围也不限于仓库目录。建议先在隔离环境中试用，避免让工具读取密钥或其他敏感文件。工具结果可能发给模型服务，并保存在本地会话中。
 
-[课程复习笔记](docs/course/README.md) · 结合项目代码，从终端对话讲到知识库检索。
+[课程复习笔记](docs/course/README.md) · 从终端对话讲到技能和插件。
 
 ## 快速开始
 
@@ -138,6 +138,18 @@ Node.js 26 内置 SQLite 加载 `sqlite-vec` 扩展。不同模型的索引相�
 
 可以同时激活多个技能。快捷命令执行完仍保持激活，重启后激活列表清空。[加载器](src/skills/loader.ts) 在启动时读取 `.skills/<目录名>/SKILL.md`，未激活时只将名称、简介和适用场景加入系统提示。要添加技能，参照示例新建文件并重启，目录名就是命令名。
 
+### 第十五课 · 加载和卸载插件
+
+启动时会自动加载 [Supabase 示例插件](src/plugins/supabase-plugin.ts)。在终端输入“用 Supabase 查询 users 表中 role=user 的用户，只返回姓名”，助手可以调用 `supabase__query` 查到李四和王五。普通提问会调用聊天模型，下面的插件管理命令只在本地执行。
+
+| 输入 | 效果 |
+|---|---|
+| `/plugin` 或 `/plugin list` | 查看已加载的插件、工具名和仍可加载的插件 |
+| `/plugin unload supabase` | 移除这三个工具，下一轮请求就不再提供它们 |
+| `/plugin load supabase` | 重新注册三个工具，无需重启 |
+
+本课使用本地示例数据，模拟插入不会保存。无需填写 Supabase 密钥，同时设置 `SUPABASE_URL` 和 `SUPABASE_KEY` 时仅预览操作，不会连接真实数据库。加载和清理过程见[第 15 课笔记](docs/course/15-插件加载与卸载.md)。
+
 ### 查看上下文和缓存费用
 
 启动时会显示 16 × 16 的上下文占用图。对话中可随时输入以下本地命令，命令不会写入会话，也不会调用聊天模型。
@@ -190,6 +202,7 @@ Node.js 26 内置 SQLite 加载 `sqlite-vec` 扩展。不同模型的索引相�
 | [执行命令](src/tools/shell-tools.ts) | `bash`，单次超时 10 秒 |
 | [项目知识库](src/tools/rag-tools.ts) | `rag_ingest` 导入文档，`rag_search` 检索相关片段 |
 | [跨会话记忆](src/tools/memory-tools.ts) | `memory`，保存、列出、搜索、读取、删除或检查记忆 |
+| [Supabase 示例插件](src/plugins/supabase-plugin.ts) | `supabase__list_tables` 列出表名、`supabase__query` 查询、`supabase__insert` 模拟插入 |
 | [辅助工具](src/tools/utility-tools.ts) | `start_preview`、`calculator`、`get_weather`（固定示例数据） |
 | [GitHub MCP](src/tools/index.ts) | 模型先用 `tool_search` 获取指定工具的参数定义，下一步即可调用对应的 `mcp__github__*` 工具 |
 

@@ -8,7 +8,11 @@ import { MemoryStore } from './memory/store';
 import { SkillLoader } from './skills/loader';
 import { createDispatcher } from './commands';
 import { createSkillCommands } from './commands/skill';
-import { initToolRegistry } from './tools'
+import { createPluginCommands } from './commands/plugin';
+import { PluginManager } from './plugins/manager';
+import { supabasePlugin } from './plugins/supabase-plugin';
+import type { PluginDefinition } from './plugins/types';
+import { initToolRegistry, printToolStats } from './tools';
 import { agentLoop, type BudgetState } from './agent/loop'
 import { SessionStore } from './session/store'
 import {
@@ -49,6 +53,22 @@ process.once('exit', () => kb.close());
 const skillLoader = new SkillLoader();
 const loadedSkills = skillLoader.load();
 const activeSkills = new Set<string>();
+
+// availablePlugins 保存可选的插件定义。pluginManager 只记录当前加载成功的插件。
+const availablePlugins = new Map<string, PluginDefinition>([
+  [supabasePlugin.name, supabasePlugin],
+]);
+const pluginManager = new PluginManager(registry);
+for (const plugin of availablePlugins.values()) {
+  try {
+    const tools = await pluginManager.load(plugin);
+    console.log(`[plugins] 已加载 ${plugin.name}，注册了 ${tools.length} 个工具`);
+  } catch (error) {
+    // 单个插件启动失败，其他插件和内置工具仍然可以用。
+    console.error(`[plugins] 加载 ${plugin.name} 失败`, error instanceof Error ? error.message : error);
+  }
+}
+printToolStats();
 
 // 预算由调用方持有，跨轮持续累计——agentLoop 只负责消费它
 const budget: BudgetState = { used: 0, limit: 500000 };
@@ -112,7 +132,10 @@ async function runTurn(prompt: string) {
 
 const handleCommand = createDispatcher(
   { kb, tracker, memoryStore, showContext, runTurn },
-  createSkillCommands(skillLoader, activeSkills),
+  [
+    ...createPluginCommands(pluginManager, availablePlugins),
+    ...createSkillCommands(skillLoader, activeSkills),
+  ],
 );
 
 async function ask() {
@@ -122,6 +145,7 @@ async function ask() {
     // 输入为空或输入 exit 时退出。
     if (!trimmed || trimmed === 'exit') {
       console.log('Bye!');
+      await pluginManager.unloadAll();
       rl.close();
       return;
     }
@@ -140,6 +164,7 @@ builder.debug(makePromptCtx());
 console.log('/rag 查看知识库  /ingest 文件路径 导入文档');
 console.log('/memory 查看记忆  /memory search 关键词 搜索记忆');
 console.log('/lint 本地检查记忆  /dream 让模型整理记忆（可能更新或删除）');
+console.log('/plugin 查看插件  /plugin load <名称> 加载  /plugin unload <名称> 卸载');
 console.log('/skill 查看技能  /skill load <名称> 激活  /skill unload <名称> 卸载');
 for (const skill of loadedSkills) console.log(`  /${skill.name} — ${skill.description}`);
 console.log('/context 上下文占用  /usage 用量与费用  /cache off|on 模拟关闭或开启缓存优惠');

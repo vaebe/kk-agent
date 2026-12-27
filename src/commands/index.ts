@@ -19,7 +19,7 @@ export type CommandHandler = (cmd: string, ctx: CommandContext) => boolean | Pro
 
 // 命令返回 true 表示已经处理，入口不需要再把同一次输入发给模型。
 // 这里返回一个函数。它会记住传入的 ctx，所以每次处理输入都能访问同一份记忆和用量统计。
-export function createDispatcher(ctx: CommandContext, skillCommands: CommandHandler[] = []) {
+export function createDispatcher(ctx: CommandContext, slashCommands: CommandHandler[] = []) {
   const handlers = [contextCommands, memoryCommands, ragCommands, dreamCommands];
   return async (input: string) => {
     // 只去掉开头的斜杠。例如 /memory search Vue 变成 memory search Vue。
@@ -28,8 +28,8 @@ export function createDispatcher(ctx: CommandContext, skillCommands: CommandHand
     for (const handle of handlers) {
       if (await handle(cmd, ctx)) return true;
     }
-    // 技能命令需要原始输入，才能区分 /code-review 和聊天里提到的 code-review。
-    for (const handle of skillCommands) {
+    // 插件和技能命令保留斜杠，区分 /plugin 和聊天里提到的 plugin。
+    for (const handle of slashCommands) {
       if (await handle(input, ctx)) return true;
     }
     return false;
