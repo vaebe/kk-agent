@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { createDispatcher } from '../src/commands';
+import { createSkillCommands } from '../src/commands/skill';
+import { MemoryStore } from '../src/memory/store';
+import { SkillLoader } from '../src/skills/loader';
+import { UsageTracker } from '../src/usage/tracker';
+
+function setup(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'agent-skills-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const loader = new SkillLoader(root);
+  const active = new Set<string>();
+  const section = () => loader.buildPromptSection(active);
+
+  function writeSkill(name: string, markdown: string) {
+    const dir = join(root, '.skills', name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'SKILL.md'), markdown);
+  }
+
+  // 记录发起对话那一刻的用户消息和系统提示，离线检查激活顺序。
+  const turns: { prompt: string; section: string | null }[] = [];
+  const handle = createDispatcher({
+    tracker: new UsageTracker(), memoryStore: new MemoryStore(root), showContext() {},
+    async runTurn(prompt) { turns.push({ prompt, section: section() }); },
+  }, createSkillCommands(loader, active));
+  return { loader, writeSkill, section, handle, turns };
+}
+
+const review = `---
+name: review
+description: "审查代码"
+when_to_use: '用户要求检查变更时'
+---
+先看改动，再逐文件检查。`;
+
+test('用目录名查找技能，未激活时只展示简介和适用场景', t => {
+  const { loader, writeSkill, section } = setup(t);
+  assert.deepEqual(loader.load(), []);
+  assert.equal(section(), null);
+  writeSkill('code-review', review);
+  assert.equal(loader.load().length, 1);
+  assert.equal(loader.get('code-review')?.whenToUse, '用户要求检查变更时');
+  assert.match(section()!, /code-review.*审查代码.*用户要求检查变更时/);
+  assert.doesNotMatch(section()!, /先看改动/);
+});
+
+test('可以同时激活多份技能，卸载其中一份不影响另一份，管理命令不调用模型', async t => {
+  const { loader, writeSkill, section, handle, turns } = setup(t);
+  writeSkill('code-review', review);
+  writeSkill('research', '列出资料来源。');
+  loader.load();
+  const output: string[] = [];
+  t.mock.method(console, 'log', (line: string) => output.push(line));
+  for (const command of ['/skill', '/skill list']) {
+    output.length = 0;
+    assert.ok(await handle(command));
+    assert.match(output.join('\n'), /code-review/);
+  }
+  assert.ok(await handle('/skill load code-review'));
+  assert.ok(await handle('/skill load research'));
+  assert.match(section()!, /先看改动/);
+  assert.match(section()!, /列出资料来源/);
+  assert.ok(await handle('/skill unload code-review'));
+  assert.doesNotMatch(section()!, /先看改动/);
+  assert.match(section()!, /列出资料来源/);
+  assert.equal(turns.length, 0);
+});
+
+test('只有带斜杠的快捷命令才激活技能，并把正文和用户要求一起发给模型一次', async t => {
+  const { loader, writeSkill, handle, turns, section } = setup(t);
+  writeSkill('code-review', review);
+  loader.load();
+  assert.equal(await handle('code-review 查看 src/rag'), false);
+  assert.doesNotMatch(section()!, /先看改动/);
+  assert.ok(await handle('/code-review 查看 src/rag'));
+  assert.equal(turns.length, 1);
+  assert.match(turns[0].section!, /先看改动/);
+  assert.match(turns[0].prompt, /先看改动/);
+  assert.match(turns[0].prompt, /查看 src\/rag/);
+});

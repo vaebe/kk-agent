@@ -5,7 +5,9 @@ import { embeddingConfig } from './rag/embedder';
 import { createKnowledgeBase } from './rag/knowledge-base';
 import { ragContext } from './context/prompt-pipes';
 import { MemoryStore } from './memory/store';
+import { SkillLoader } from './skills/loader';
 import { createDispatcher } from './commands';
+import { createSkillCommands } from './commands/skill';
 import { initToolRegistry } from './tools'
 import { agentLoop, type BudgetState } from './agent/loop'
 import { SessionStore } from './session/store'
@@ -37,6 +39,11 @@ const registry = await initToolRegistry(memoryStore, kb);
 await kb.syncDocs();
 process.once('exit', () => kb.close());
 
+// load 找出项目里有哪些技能。activeSkills 只记录本次运行中用户激活了哪些。
+const skillLoader = new SkillLoader();
+const loadedSkills = skillLoader.load();
+const activeSkills = new Set<string>();
+
 // 预算由调用方持有，跨轮持续累计——agentLoop 只负责消费它
 const budget: BudgetState = { used: 0, limit: 500000 };
 
@@ -61,6 +68,7 @@ const builder = new PromptBuilder()
   // 把记忆索引放在固定规则和工具说明之后。记忆变化时，前面的提示词仍能保持一致。
   .pipe('memoryContext', ctx => ctx.memorySection ?? null)
   .pipe('ragContext', ragContext(kb))
+  .pipe('skillContext', () => skillLoader.buildPromptSection(activeSkills))
   .pipe('sessionContext', sessionContext());
 
 // 每次用户提问前重新读取索引。同一轮的多个工具步骤共用这份提示词。
@@ -87,7 +95,7 @@ function showContext() {
   console.log(renderContextView(snapshot));
 }
 
-// 普通提问和 /dream 都是一轮对话，共用会话存档、上下文保护、预算和费用统计。
+// 普通提问、/dream 和技能快捷命令共用会话存档、上下文保护、预算和费用统计。
 async function runTurn(prompt: string) {
   // 先保存输入，即使模型调用中断，也能从文件中恢复这条消息。
   conversation.append([{ role: 'user', content: prompt }]);
@@ -96,7 +104,10 @@ async function runTurn(prompt: string) {
   await agentLoop(model, registry, conversation, system, budget, tracker);
 }
 
-const handleCommand = createDispatcher({ kb, tracker, memoryStore, showContext, runTurn });
+const handleCommand = createDispatcher(
+  { kb, tracker, memoryStore, showContext, runTurn },
+  createSkillCommands(skillLoader, activeSkills),
+);
 
 async function ask() {
   rl.question('\n你：', async (input) => {
@@ -109,7 +120,7 @@ async function ask() {
       return;
     }
 
-    // /lint 在本地处理，/dream 会自己调用 runTurn。只有普通输入才需要在这里发给模型。
+    // 命令已经处理过的输入不再发送。例如 /code-review 已经调用过一次 runTurn。
     const handled = await handleCommand(trimmed);
     if (!handled) await runTurn(trimmed);
 
@@ -123,6 +134,8 @@ builder.debug(makePromptCtx());
 console.log('/rag 查看知识库  /ingest 文件路径 导入文档');
 console.log('/memory 查看记忆  /memory search 关键词 搜索记忆');
 console.log('/lint 本地检查记忆  /dream 让模型整理记忆（可能更新或删除）');
+console.log('/skill 查看技能  /skill load <名称> 激活  /skill unload <名称> 卸载');
+for (const skill of loadedSkills) console.log(`  /${skill.name} — ${skill.description}`);
 console.log('/context 上下文占用  /usage 用量与费用  /cache off|on 模拟关闭或开启缓存优惠');
 showContext();
 ask();
