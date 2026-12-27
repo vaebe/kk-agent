@@ -19,6 +19,7 @@ import { Conversation } from './context/conversation';
 import { UsageTracker } from './usage/tracker';
 import { buildContextSnapshot, renderContextView } from './context/view';
 import { TokenTracker } from './context/defense';
+import { error } from 'node:console';
 
 // 通过环境变量指定的 OpenAI 兼容接口连接模型服务。
 const oai = createOpenAI({
@@ -26,7 +27,12 @@ const oai = createOpenAI({
   apiKey: process.env.OPEN_AI_API_KEY,
 });
 
-const model = oai.chat(process.env.OPEN_AI_MODEL?.trim() || 'deepseek-v4.1-flash-1017')
+const { OPEN_AI_MODEL } = process.env
+if (!OPEN_AI_MODEL) {
+  throw error('OPEN_AI_MODEL 未配置！')
+}
+
+const model = oai.chat(OPEN_AI_MODEL)
 
 // 注册模型可调用的工具，键名就是工具名称。
 // 终端命令和模型工具共用同一个 MemoryStore。
