@@ -1,11 +1,6 @@
-import { basename } from 'node:path';
 import {
-  Container,
-  Editor,
-  Loader,
   matchesKey,
   ProcessTerminal,
-  Text,
   TuiMainScreen,
   truncateToWidth,
   type Terminal,
@@ -13,34 +8,21 @@ import {
 import type { Application } from '../application';
 import { consoleLog, errorText, type Log } from '../log';
 import { completions } from './completion';
-import { accent, bold, clean, dim, editorTheme, gold } from './theme';
+import { CommandEditor, footer, welcome } from './layout';
+import { clean, Theme } from './theme';
 import { Transcript } from './transcript';
-
-class CommandEditor extends Editor {
-  readonly confirmCommands = new Set<string>();
-
-  protected override confirmAutocomplete() {
-    const before = this.getText().trim();
-    const result = super.confirmAutocomplete();
-    // /dream 可能删除记忆。只输入了缩写时，第一次回车仅补全。
-    const after = this.getText().trim();
-    if (result === 'submit' && before !== after && this.confirmCommands.has(after)) {
-      return 'applied';
-    }
-    return result;
-  }
-}
 
 export function createTui(terminal: Terminal = new ProcessTerminal()) {
   const ui = new TuiMainScreen(terminal);
-  const transcript = new Transcript();
-  const progress = new Container();
-  const editor = new CommandEditor(ui, editorTheme, { paddingX: 1, autocompleteMaxVisible: 7 });
-  let footer = '';
+  const colors = new Theme();
+  const transcript = new Transcript(colors);
+  const editor = new CommandEditor(ui, colors);
   let onNotice: (() => void) | undefined;
   let stopped = false;
 
-  const log: Log = (message, error) => {
+  const log: Log = (message, error, kind) => {
+    // 飞书可能在首屏绘制后才连上。连接成功只在 /channel status 查看。
+    if (error === undefined && (kind === 'lifecycle' || (kind === 'plugin' && !onNotice))) return;
     if (stopped) return consoleLog(message, error);
     const text = error === undefined ? message : message + ' ' + errorText(error);
     transcript.notice(text, error !== undefined);
@@ -49,14 +31,36 @@ export function createTui(terminal: Terminal = new ProcessTerminal()) {
 
   async function run(app: Application) {
     let status = app.status();
-    const title = accent('◆ Mini Agent') + dim('  /  ') + bold(clean(basename(process.cwd())));
-    const session = app.history.length ? `恢复 ${app.history.length} 条消息` : '新会话';
-    const header = new Text('', 1, 1);
-    ui.addChild(header);
+    let active: AbortController | undefined;
+    let label = '';
+    let started = 0;
+    let showProgress = false;
+    editor.showHint = !app.history.length;
+
+    ui.addChild({
+      render: (width) => welcome(width, colors, status.model, app.history.length),
+      invalidate() {},
+    });
     ui.addChild(transcript);
-    ui.addChild(progress);
+    ui.addChild({
+      render(width) {
+        if (!showProgress || !active) return [];
+        const message = active.signal.aborted ? '正在取消' : (transcript.activity ?? label);
+        if (!message) return [];
+        const elapsed = Math.floor((Date.now() - started) / 1000);
+        const suffix = elapsed && width >= 16 ? `…  ${elapsed}s` : '…';
+        return [
+          '',
+          colors.dim(truncateToWidth(' • ' + message, width - suffix.length, '') + suffix),
+        ];
+      },
+      invalidate() {},
+    });
     ui.addChild(editor);
-    ui.addChild({ render: (width) => [truncateToWidth(footer, width)], invalidate() {} });
+    ui.addChild({
+      render: (width) => [footer(width, colors, status, !!active, editor.isShowingAutocomplete())],
+      invalidate() {},
+    });
     ui.setFocus(editor);
     for (const command of app.commands.list()) {
       if (command.confirmCompletion) editor.confirmCommands.add('/' + command.name);
@@ -83,25 +87,12 @@ export function createTui(terminal: Terminal = new ProcessTerminal()) {
       }
     }
 
-    let active: AbortController | undefined;
-    let loader: Loader | undefined;
     let exit!: () => void;
     let fail!: (error: unknown) => void;
     const done = new Promise<void>((resolve, reject) => {
       exit = resolve;
       fail = reject;
     });
-
-    function refresh(next = app.status()) {
-      status = next;
-      const detail = `${session}  ·  ${status.tools} 个活跃工具  ·  ${status.skills} 个技能  ·  飞书${status.feishu}`;
-      header.setText(title + '\n' + dim(detail));
-      const percent = Math.round((status.usedTokens / status.windowTokens) * 100);
-      const context = `上下文 ${percent}%`;
-      const cost = status.cost === null ? '未配置单价' : `≈ $${status.cost.toFixed(5)}`;
-      const hint = active ? 'Esc 取消  Ctrl+O 详情' : '/ 命令  @ 文件  Ctrl+J 换行  Ctrl+O 详情';
-      footer = ` ${accent(clean(status.model))}  ${percent >= 75 ? gold(context) : context}  ${cost}  ${dim(hint)}`;
-    }
 
     async function submit(value: string) {
       const input = value.trim();
@@ -110,26 +101,26 @@ export function createTui(terminal: Terminal = new ProcessTerminal()) {
       transcript.user(input);
       active = new AbortController();
       editor.disableSubmit = true;
-      refresh(status);
-      // 本地命令通常立即完成，延迟显示动画，避免输入框先跳下去又跳回来。
-      let label = '处理中…';
+      editor.showHint = false;
+      // 本地命令通常立即完成，延迟显示进度，避免输入框先跳下去又跳回来。
+      label = '处理中';
+      started = Date.now();
+      let tick: ReturnType<typeof setInterval> | undefined;
       const timer = setTimeout(() => {
-        loader = new Loader(ui, accent, dim, active?.signal.aborted ? '正在取消…' : label);
-        progress.addChild(loader);
+        showProgress = true;
         ui.requestRender();
+        tick = setInterval(() => ui.requestRender(), 1000);
       }, 120);
       try {
         const result = await app.submit(input, {
           signal: active.signal,
           emit(event) {
             transcript.event(event);
-            if (event.type === 'step') label = `第 ${event.step} 步 · 思考中…`;
-            if (event.type === 'tool-start') label = '执行 ' + clean(event.name);
-            if (event.type === 'text') label = '正在回复…';
+            if (event.type === 'step' || event.type === 'tool-end') label = '思考中';
+            if (event.type === 'text') label = '';
             if (event.type === 'retry')
               label = `将在 ${event.delay}ms 后重试 · 第 ${event.attempt} 次`;
-            loader?.setMessage(label);
-            if (event.type === 'usage') refresh();
+            if (event.type === 'usage') status = app.status();
             ui.requestRender();
           },
         });
@@ -140,12 +131,11 @@ export function createTui(terminal: Terminal = new ProcessTerminal()) {
       } finally {
         transcript.finish();
         clearTimeout(timer);
-        loader?.stop();
-        loader = undefined;
-        progress.clear();
+        clearInterval(tick);
+        showProgress = false;
         active = undefined;
         editor.disableSubmit = false;
-        refresh();
+        status = app.status();
         ui.requestRender();
       }
     }
@@ -165,23 +155,23 @@ export function createTui(terminal: Terminal = new ProcessTerminal()) {
       } else if (matchesKey(data, 'ctrl+d') && !active && !editor.getText()) {
         exit();
       } else return;
-      if (active?.signal.aborted) loader?.setMessage('正在取消…');
       ui.requestRender();
       return { consume: true };
     });
 
-    refresh(status);
+    let stopTheme: (() => void) | undefined;
     try {
       ui.start();
+      stopTheme = colors.follow(ui);
       onNotice = () => {
         // 飞书可能在终端空闲时完成一轮对话，费用和连接状态也要随之更新。
-        if (!active) refresh();
+        if (!active) status = app.status();
         ui.requestRender();
       };
       await done;
     } finally {
       onNotice = undefined;
-      loader?.stop();
+      stopTheme?.();
       ui.stop();
       stopped = true;
     }

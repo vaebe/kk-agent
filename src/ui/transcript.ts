@@ -1,62 +1,62 @@
-import { Container, Markdown, Text, truncateToWidth } from '@earendil-works/pi-tui';
+import { Container, Markdown, Spacer, Text } from '@earendil-works/pi-tui';
 import type { AgentEvent } from '../agent/events';
-import { accent, bold, clean, dim, gold, green, markdownTheme, red } from './theme';
+import { clean, red, Theme } from './theme';
+import { ToolSummary } from './tool-summary';
 
-function display(value: unknown) {
-  return clean(typeof value === 'string' ? value : (JSON.stringify(value, null, 2) ?? ''));
+class UserMessage extends Text {
+  constructor(
+    input: string,
+    private readonly colors: Theme,
+  ) {
+    super(clean(input), 0, 0);
+  }
+
+  override render(width: number) {
+    if (width < 6) return super.render(width);
+    const lines = super.render(width - 5);
+    return [
+      '',
+      ...lines.map((line, i) => this.colors.panel((i === 0 ? '  › ' : '    ') + line + ' ')),
+    ];
+  }
 }
 
-class ToolRow extends Text {
-  private result?: string;
-  private failed = false;
-  private expanded = false;
-
-  constructor(
-    private name: string,
-    private input: string,
-  ) {
-    super('', 2, 0);
-    this.update();
-  }
-
-  finish(output: unknown, failed: boolean) {
-    this.result = display(output);
-    this.failed = failed;
-    this.update();
-  }
-
-  expand(value: boolean) {
-    this.expanded = value;
-    this.update();
-  }
-
-  private update() {
-    const icon = this.result === undefined ? gold('◌') : this.failed ? red('×') : green('✓');
-    const compact = (text: string) => truncateToWidth(text.replace(/\s+/g, ' '), 68);
-    const args = this.expanded ? '\n' + this.input : ' ' + dim(compact(this.input));
-    let text = `${icon} ${bold(this.name)}${args}`;
-    if (this.result !== undefined) {
-      const output = this.expanded ? this.result : compact(this.result);
-      text += '\n  └ ' + (this.failed ? red : dim)(output || '无输出');
-    }
-    this.setText(text);
+class Reply extends Markdown {
+  override render(width: number) {
+    const lines = super.render(Math.max(1, width - 4));
+    if (!lines.length || width < 5) return lines;
+    return ['', ...lines.map((line, i) => (i === 0 ? ' • ' : '   ') + line)];
   }
 }
 
 // 输入框独立于对话记录。收到一个文本片段时只更新当前回答，不重建整个页面。
 export class Transcript extends Container {
-  private tools: ToolRow[] = [];
-  private pending = new Map<string, ToolRow>();
+  private tools: ToolSummary[] = [];
+  private pending = new Map<string, ReturnType<ToolSummary['start']>>();
   private expanded = false;
-  private reply?: Markdown;
+  private reply?: Reply;
   private buffer = '';
 
+  constructor(private readonly colors = new Theme()) {
+    super();
+  }
+
+  get activity() {
+    if (this.pending.size > 1) return `正在执行 ${this.pending.size} 项操作`;
+    return this.pending.values().next().value?.label;
+  }
+
   user(input: string) {
-    this.addChild(new Text('\n' + accent('❯ ') + bold(clean(input)), 1, 0));
+    this.addChild(new UserMessage(input, this.colors));
   }
 
   notice(text: string, error = false) {
-    this.addChild(new Text((error ? red : dim)(clean(text)), 1, 0));
+    const message = clean(text);
+    // 一条命令可能逐行输出结果，只在首行前留白。
+    if (this.children.at(-1) instanceof UserMessage && !message.startsWith('\n')) {
+      this.addChild(new Spacer());
+    }
+    this.addChild(new Text((error ? red : this.colors.dim)(message), 2, 0));
   }
 
   event(event: AgentEvent) {
@@ -64,7 +64,7 @@ export class Transcript extends Container {
       case 'text':
         if (!this.reply) {
           this.buffer = '';
-          this.reply = new Markdown('', 2, 0, markdownTheme);
+          this.reply = new Reply('', 0, 0, this.colors.markdown);
           this.addChild(this.reply);
         }
         this.buffer += event.text;
@@ -72,11 +72,14 @@ export class Transcript extends Container {
         break;
       case 'tool-start': {
         this.reply = undefined;
-        const row = new ToolRow(clean(event.name), display(event.input));
-        row.expand(this.expanded);
-        this.tools.push(row);
-        this.pending.set(event.id, row);
-        this.addChild(row);
+        const last = this.children.at(-1);
+        const group = last instanceof ToolSummary ? last : new ToolSummary(this.colors);
+        if (group !== last) {
+          group.expand(this.expanded);
+          this.tools.push(group);
+          this.addChild(group);
+        }
+        this.pending.set(event.id, group.start(event.name, event.input));
         break;
       }
       case 'tool-end':
@@ -101,7 +104,6 @@ export class Transcript extends Container {
     for (const row of this.pending.values()) row.finish('已中断，结果未知', true);
     this.pending.clear();
     this.reply = undefined;
-    this.buffer = '';
   }
 
   toggleTools() {

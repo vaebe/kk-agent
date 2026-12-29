@@ -26,7 +26,7 @@ export class PluginManager {
     const plugin: LoadedPlugin = {
       definition,
       tools: [],
-      log: (message) => this.log(`[plugin:${name}] ${message}`),
+      log: (message) => this.log(`[plugin:${name}] ${message}`, undefined, 'plugin'),
     };
 
     // 每次加载都创建一份 API。这里的函数记住了本次加载的插件名、配置和工具清单。

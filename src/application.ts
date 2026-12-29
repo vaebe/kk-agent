@@ -101,7 +101,7 @@ export function createApplication(resume: boolean, log: Log) {
       appId: env.FEISHU_APP_ID || '',
       appSecret: env.FEISHU_APP_SECRET || '',
       log,
-      onReady: () => log('[feishu] 长连接已建立'),
+      onReady: () => log('[feishu] 长连接已建立', undefined, 'lifecycle'),
     }),
   );
 
