@@ -55,15 +55,15 @@ test('重新加载后，延迟工具需要重新搜索才能使用', async () =>
 });
 
 test('激活时能读到环境变量，传入的配置可覆盖插件默认值', async (t) => {
-  process.env.MINI_AGENT_PLUGIN_TEST_REGION = 'local';
+  process.env.KK_AGENT_PLUGIN_TEST_REGION = 'local';
   t.after(() => {
-    delete process.env.MINI_AGENT_PLUGIN_TEST_REGION;
+    delete process.env.KK_AGENT_PLUGIN_TEST_REGION;
   });
   const manager = new PluginManager(new ToolRegistry());
   await manager.load(
     {
       ...queryPlugin('db'),
-      config: { region: '${MINI_AGENT_PLUGIN_TEST_REGION}', limit: 10, debug: false },
+      config: { region: '${KK_AGENT_PLUGIN_TEST_REGION}', limit: 10, debug: false },
       activate(api) {
         assert.deepEqual(api.getConfig(), { region: 'local', limit: 5, debug: false });
       },

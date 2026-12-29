@@ -15,7 +15,7 @@ import { MemoryStore } from '../src/memory/store';
 import { UsageTracker } from '../src/usage/tracker';
 
 function setup(t: TestContext) {
-  const root = mkdtempSync(join(tmpdir(), 'mini-rag-'));
+  const root = mkdtempSync(join(tmpdir(), 'kk-rag-'));
   mkdirSync(join(root, 'docs'));
   const kb = createKnowledgeBase(root, { provider: 'local' });
   t.after(() => {

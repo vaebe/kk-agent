@@ -1,7 +1,7 @@
 {
-  "name": "mini-agent",
+  "name": "kk-agent",
   "version": "0.0.2",
-  "description": "mini-agent",
+  "description": "kk-agent",
   "type": "module",
   "scripts": {
     "format": "prettier --write src test app/index.html",

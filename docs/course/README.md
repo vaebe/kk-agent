@@ -1,4 +1,4 @@
-# Mini Agent · Super Agent 实战课复习笔记
+# KK Agent · Super Agent 实战课复习笔记
 
 [从第一课开始](01-第一次对话与流式输出.md) · [最近学到第 16 课](16-消息通道与飞书机器人.md)
 

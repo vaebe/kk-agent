@@ -22,6 +22,6 @@ async function main() {
 try {
   await main();
 } catch (error) {
-  console.error('Mini Agent 启动或运行失败：' + errorText(error));
+  console.error('KK Agent 启动或运行失败：' + errorText(error));
   process.exitCode = 1;
 }

@@ -1,4 +1,4 @@
-# Mini Agent 命令系统重构方案
+# KK Agent 命令系统重构方案
 
 **方案 B 已实施。** 用 TypeScript 自建轻量的 `CommandRegistry`，不增加依赖。每个命令只定义一次，执行、`/help` 和 TUI 补全共用这份定义。
 

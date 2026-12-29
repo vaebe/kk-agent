@@ -12,7 +12,7 @@ import {
 } from '../src/context/view';
 
 test('普通输入、缓存读写分别计价，关闭模拟只影响之后的费用', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'mini-usage-'));
+  const dir = mkdtempSync(join(tmpdir(), 'kk-usage-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, 'usage', 'today.jsonl');
   const tracker = new UsageTracker(path);

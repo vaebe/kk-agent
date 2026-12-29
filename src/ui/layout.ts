@@ -22,7 +22,7 @@ export function welcome(
   const home = homedir();
   const dir = singleLine(cwd.startsWith(home + '/') ? '~' + cwd.slice(home.length) : cwd);
   const name = singleLine(model);
-  const title = bold('>_ Mini Agent');
+  const title = bold('>_ KK Agent');
   if (history)
     return ['', truncateToWidth(`  ${title}  ${dim('已恢复 ' + history + ' 条消息')}`, width)];
   const gap = theme.tinted ? [] : [''];

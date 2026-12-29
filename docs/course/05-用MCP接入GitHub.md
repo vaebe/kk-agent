@@ -162,7 +162,7 @@ function createGitHubClient(token: string) {
       await send('initialize', {
         protocolVersion: '2024-11-05',
         capabilities: {},
-        clientInfo: { name: 'mini-agent', version: '1.0.0' },
+        clientInfo: { name: 'kk-agent', version: '1.0.0' },
       })
       notify('notifications/initialized')
     },

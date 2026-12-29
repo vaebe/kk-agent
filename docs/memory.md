@@ -1,4 +1,4 @@
-# Mini Agent 如何保存跨会话记忆
+# KK Agent 如何保存跨会话记忆
 
 记忆分为用户偏好 user、纠正反馈 feedback、项目背景 project、外部参考 reference。每条记忆在 .memory/ 下有一份独立 Markdown 文件。保存同类型、同名的记忆会更新正文。
 

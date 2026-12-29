@@ -1,4 +1,4 @@
-# mini-agent
+# kk-agent
 
 一个用 TypeScript 和 AI SDK 实现的命令行 AI 助手。你可以让它读代码、修改文件、运行命令，或生成一个能在浏览器里预览的 React 页面。终端会显示模型调用了什么工具、传了哪些参数，以及工具返回了什么。
 
@@ -13,8 +13,8 @@
 以下命令使用 Node.js 26 和项目指定的 pnpm 12.16.1。已有仓库的用户可以直接在项目根目录执行最后两行。
 
 ```bash
-git clone https://github.com/vaebe/mini-agent.git
-cd mini-agent
+git clone https://github.com/vaebe/kk-agent.git
+cd kk-agent
 pnpm install
 cp -n .env.example .env
 ```
@@ -40,7 +40,7 @@ GITHUB_PERSONAL_ACCESS_TOKEN=your-github-token
 pnpm start
 ```
 
-看到 Mini Agent 输入框后，输入下面这句话，按回车发送。
+看到 KK Agent 输入框后，输入下面这句话，按回车发送。
 
 > 请用 read_file 读取 package.json，告诉我 pnpm start 和 pnpm dev 有什么区别。只读文件，不执行命令。
 
@@ -177,7 +177,7 @@ Node.js 26 内置 SQLite 加载 `sqlite-vec` 扩展。不同模型的索引相�
 
 在飞书自建应用中启用机器人，授予接收消息和发送消息的权限，使用长连接订阅 `im.message.receive_v1`。在本地 `.env` 中配置 `FEISHU_APP_ID` 和 `FEISHU_APP_SECRET`，运行 `pnpm start`。看到「长连接已建立」后，在飞书群里 @机器人提问，回复会发回原会话。
 
-在 Mini Agent 终端输入 `/channel` 或 `/channel list` 查看已登记的通道，输入 `/channel status` 查看当前连接状态。看到 `[feishu] 已连接` 后，可以直接在飞书里搜索机器人名称，打开单聊发送「你好」，确认能收到回复。飞书 SDK 主动建立长连接，无需在本机监听端口。
+在 KK Agent 终端输入 `/channel` 或 `/channel list` 查看已登记的通道，输入 `/channel status` 查看当前连接状态。看到 `[feishu] 已连接` 后，可以直接在飞书里搜索机器人名称，打开单聊发送「你好」，确认能收到回复。飞书 SDK 主动建立长连接，无需在本机监听端口。
 
 只在可信范围内启用机器人，飞书用户可以调用和终端相同的工具，包括文件读写和 Shell。会话隔离的范围见[第 16 课笔记](docs/course/16-消息通道与飞书机器人.md)。
 

@@ -277,7 +277,7 @@ test('新会话只展示欢迎卡片和必要的异常，恢复会话直接显�
   const opening = stripTerminalSequences(first.output());
   first.key('\x03');
   await first.done;
-  assert.match(opening, />_ Mini Agent.*模型.*目录.*你想做什么？/s);
+  assert.match(opening, />_ KK Agent.*模型.*目录.*你想做什么？/s);
   assert.match(opening, /通道启动失败 离线测试/);
   assert.doesNotMatch(opening, /常规启动日志|长连接已建立|未配置单价|活跃工具|飞书未配置/);
 
@@ -346,8 +346,8 @@ test('40、80、120 列下按宽度选择提示，窄屏仍能看见项目名、
     feishu: '未配置',
   };
   for (const width of [40, 80, 120]) {
-    const lines = welcome(width, theme, status.model, 0, '/tmp/projects/测试目录/mini-agent');
-    assert.match(stripTerminalSequences(lines.join('\n')), /mini-agent/);
+    const lines = welcome(width, theme, status.model, 0, '/tmp/projects/测试目录/kk-agent');
+    assert.match(stripTerminalSequences(lines.join('\n')), /kk-agent/);
     const working = footer(width, theme, status, true, false);
     assert.match(stripTerminalSequences(working), /上下文已用 85%.*Esc 取消/);
     const menu = footer(width, theme, status, true, true);

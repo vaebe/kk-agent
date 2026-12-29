@@ -40,7 +40,7 @@ export function createPlain() {
     rl.on('SIGINT', () => (active ? active.abort() : rl.close()));
     const status = app.status();
     console.log(
-      `Mini Agent · ${status.model} · 飞书${status.feishu} · 已恢复 ${app.history.length} 条消息 · /help 查看命令`,
+      `KK Agent · ${status.model} · 飞书${status.feishu} · 已恢复 ${app.history.length} 条消息 · /help 查看命令`,
     );
     app.startMcp((completed, total) => {
       if (rl.terminal)

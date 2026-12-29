@@ -24,7 +24,7 @@ export function systemCommands(registry: CommandRegistry): Command[] {
     },
     {
       name: 'exit',
-      description: '退出 Mini Agent',
+      description: '退出 KK Agent',
       allowBare: true,
       execute() {
         return 'exit';
