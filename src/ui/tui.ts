@@ -56,6 +56,17 @@ export function createTui(terminal: Terminal = new ProcessTerminal()) {
       },
       invalidate() {},
     });
+    let mcpProgress = '';
+    let mcpTick: ReturnType<typeof setInterval> | undefined;
+    ui.addChild({
+      render(width) {
+        if (!mcpProgress) return [];
+        const spinner = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+        const frame = spinner[Math.floor(Date.now() / 100) % spinner.length];
+        return [colors.dim(truncateToWidth(` ${frame} ${mcpProgress}`, width))];
+      },
+      invalidate() {},
+    });
     ui.addChild(editor);
     ui.addChild({
       render: (width) => [footer(width, colors, status, !!active, editor.isShowingAutocomplete())],
@@ -168,8 +179,20 @@ export function createTui(terminal: Terminal = new ProcessTerminal()) {
         if (!active) status = app.status();
         ui.requestRender();
       };
+      app.startMcp((completed, total) => {
+        if (stopped) return;
+        if (completed < total) {
+          mcpProgress = `正在初始化 MCP（${completed}/${total}）`;
+          mcpTick ??= setInterval(() => ui.requestRender(), 100);
+        } else {
+          mcpProgress = '';
+          clearInterval(mcpTick);
+        }
+        ui.requestRender();
+      });
       await done;
     } finally {
+      clearInterval(mcpTick);
       onNotice = undefined;
       stopTheme?.();
       ui.stop();

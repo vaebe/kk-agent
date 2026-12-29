@@ -21,7 +21,7 @@ cp -n .env.example .env
 
 ### 2. 配置服务
 
-打开根目录的 `.env`，填写模型配置和 GitHub 令牌。以下值均为占位示例。
+打开根目录的 `.env`，填写模型配置。如需使用 GitHub 工具，再填写 GitHub 令牌。以下值均为占位示例。
 
 ```dotenv
 OPEN_AI_BASE_URL=https://your-provider.example/v1
@@ -31,7 +31,7 @@ GITHUB_PERSONAL_ACCESS_TOKEN=your-github-token
 ```
 
 - **模型服务**需要支持 OpenAI 兼容的 Chat Completions、流式输出和工具调用。请确认地址属于你信任的服务商，且与密钥匹配。启动前必须设置 `OPEN_AI_MODEL`，请填写服务商支持的模型名。
-- **GitHub 令牌**在启动时就会用到。即使只想读本地文件，程序也会先连接 [GitHub MCP 服务](src/tools/mcp-client.ts) 并获取工具列表。连接或鉴权失败会阻止进入对话。客户端请求只读访问仓库、Issue 和 Pull Request，建议仅授予所需仓库的读取权限。
+- **GitHub 令牌**用于连接 [GitHub MCP 服务](src/tools/mcp-client.ts)。输入框上方会显示后台初始化进度，期间可以发消息、使用内置工具。初始化完成后进度自动消失，后续消息即可使用已连接的工具。缺少令牌或连接失败时会显示提示，仍可继续对话。客户端请求只读访问仓库、Issue 和 Pull Request，建议仅授予所需仓库的读取权限。
 - **网页搜索和抓取**使用 Keenable。如需配置该服务的密钥，在 `.env` 中另加一行 `KEENABLE_AI=你的密钥`。
 
 ### 3. 试一次工具调用

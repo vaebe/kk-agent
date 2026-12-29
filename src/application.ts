@@ -26,7 +26,7 @@ import { createKnowledgeBase } from './rag/knowledge-base';
 import { SessionStore } from './session/store';
 import { SkillLoader } from './skills/loader';
 import { createToolRegistry } from './tools';
-import { githubMcpTransport, mcpClient } from './tools/mcp-client';
+import { startMcp } from './tools/mcp-client';
 import { stopPreview } from './tools/utility-tools';
 import { UsageTracker } from './usage/tracker';
 
@@ -106,7 +106,6 @@ export function createApplication(resume: boolean, log: Log) {
   );
 
   async function start() {
-    await registry.registerMCPServer('github', mcpClient, githubMcpTransport);
     await kb.syncDocs(log);
     for (const plugin of available.values()) {
       try {
@@ -149,7 +148,9 @@ export function createApplication(resume: boolean, log: Log) {
     return result;
   }
 
+  const mcp = new AbortController();
   async function close() {
+    mcp.abort();
     try {
       await gateway.stopAll();
       await plugins.unloadAll();
@@ -162,6 +163,9 @@ export function createApplication(resume: boolean, log: Log) {
 
   return {
     start,
+    startMcp(progress: (completed: number, total: number) => void) {
+      startMcp(registry, log, mcp.signal, progress);
+    },
     submit,
     close,
     commands,

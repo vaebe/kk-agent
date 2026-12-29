@@ -42,6 +42,12 @@ export function createPlain() {
     console.log(
       `Mini Agent · ${status.model} · 飞书${status.feishu} · 已恢复 ${app.history.length} 条消息 · /help 查看命令`,
     );
+    app.startMcp((completed, total) => {
+      if (rl.terminal)
+        console.log(
+          completed < total ? `正在初始化 MCP（${completed}/${total}）` : 'MCP 初始化结束',
+        );
+    });
     if (rl.terminal) rl.prompt();
     try {
       // 逐行消费，管道一次传入多行时也要等上一轮结束。

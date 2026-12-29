@@ -158,6 +158,7 @@ function runTui(
   submit: Application['submit'],
   history: Application['history'] = [],
   startup = false,
+  startMcp: Application['startMcp'] = () => {},
 ) {
   const screen = testTerminal();
   const ui = createTui(screen.terminal);
@@ -170,6 +171,7 @@ function runTui(
     commands: testCommands(),
     history,
     start: async () => {},
+    startMcp,
     close: async () => {},
     status: () => ({
       model: 'offline',
@@ -436,4 +438,36 @@ test('终端回报颜色、切换明暗和调整窗口大小不会提交或丢�
   const tint = (text: string) => text.match(/\x1b\[48;[0-9;]+m/)?.[0];
   assert.notEqual(tint(initial), tint(output().slice(initial.length)));
   assert.match(output(), /\x1b\[\?2031l/);
+});
+
+test('MCP 初始化期间可发送消息，进度消失时保留下一条草稿', async (t) => {
+  let update!: Parameters<Application['startMcp']>[0];
+  const inputs: string[] = [];
+  const { key, done, output, resize } = runTui(
+    async (input) => {
+      inputs.push(input);
+      return inputs.length === 2 ? 'exit' : 'chat';
+    },
+    [],
+    false,
+    (progress) => {
+      update = progress;
+      progress(0, 1);
+    },
+  );
+  t.after(() => key('\x04'));
+  await t.waitFor(() => assert.match(output(), /正在初始化 MCP（0\/1）/));
+  key('你好');
+  key('\r');
+  await setImmediate();
+  assert.deepEqual(inputs, ['你好']);
+  key('草稿');
+  update(1, 1);
+  const offset = output().length;
+  resize(40);
+  await t.waitFor(() => assert.match(output().slice(offset), /草稿/));
+  assert.doesNotMatch(output().slice(offset), /正在初始化/);
+  key('\r');
+  await done;
+  assert.deepEqual(inputs, ['你好', '草稿']);
 });

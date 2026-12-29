@@ -18,7 +18,7 @@ const DEFAULT_MAX_RESULT_CHARS = 3000;
 
 export class ToolRegistry {
   private tools = new Map<string, ToolDefinition>();
-  private mcpClients: Array<Client> = [];
+  private mcpClients = new Set<Client>();
 
   private exclusiveLock = false;
   private concurrentCount = 0;
@@ -42,11 +42,20 @@ export class ToolRegistry {
     serverName: string,
     client: Client,
     transport: Transport,
+    signal?: AbortSignal,
   ): Promise<string[]> {
-    await client.connect(transport);
-    this.mcpClients.push(client);
-
-    const { tools } = await client.listTools();
+    // 连接中也可能退出，先记录客户端，避免遗漏尚未完成握手的连接。
+    this.mcpClients.add(client);
+    let tools;
+    try {
+      await client.connect(transport, { signal });
+      signal?.throwIfAborted();
+      ({ tools } = await client.listTools(undefined, { signal }));
+      signal?.throwIfAborted();
+    } catch (error) {
+      if (this.mcpClients.delete(client)) await client.close();
+      throw error;
+    }
     const registered: string[] = [];
 
     for (const tool of tools) {
@@ -78,10 +87,9 @@ export class ToolRegistry {
   }
 
   async closeAllMCP(): Promise<void> {
-    for (const client of this.mcpClients) {
-      await client.close();
-    }
-    this.mcpClients = [];
+    const clients = [...this.mcpClients];
+    this.mcpClients.clear();
+    await Promise.all(clients.map((client) => client.close()));
   }
 
   get(name: string): ToolDefinition | undefined {
